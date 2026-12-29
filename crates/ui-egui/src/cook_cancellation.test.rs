@@ -33,7 +33,7 @@ fn packed_height(app: &mut MaterialCraftApp) -> materialcraft_engine::Result<mat
 }
 
 /// Whether a cook that runs until it is canceled has ended once `leave` returns.
-fn cook_ends_with(leave: impl FnOnce(MaterialCraftApp)) -> bool {
+fn cook_ends_with(leave: impl FnOnce(MaterialCraftApp)) -> std::io::Result<bool> {
     let (app, _tx, canceled) = waiting();
     let ended = Arc::new(AtomicBool::new(false));
     let flag = ended.clone();
@@ -47,29 +47,32 @@ fn cook_ends_with(leave: impl FnOnce(MaterialCraftApp)) -> bool {
         }
         flag.store(true, Ordering::Relaxed);
     };
-    app.workers.spawn("cook", cook).unwrap();
+    app.workers.spawn("cook", cook)?;
 
     leave(app);
     let ended = ended.load(Ordering::Relaxed);
     drop(release);
-    ended
+    Ok(ended)
 }
 
 /// A cook that still runs when the process ends can call a graphics driver that is being unloaded. macOS ends the
 /// process after `on_exit` without dropping the app.
 #[test]
 fn on_exit_cancels_the_cook_and_waits_for_its_thread() {
-    assert!(cook_ends_with(|mut app| {
-        eframe::App::on_exit(&mut app);
+    assert!(
+        cook_ends_with(|mut app| {
+            eframe::App::on_exit(&mut app);
 
-        // Dropping the app would wait too
-        std::mem::forget(app);
-    }));
+            // Dropping the app would wait too
+            std::mem::forget(app);
+        })
+        .unwrap()
+    );
 }
 
 #[test]
 fn dropping_the_app_cancels_the_cook_and_waits_for_its_thread() {
-    assert!(cook_ends_with(drop));
+    assert!(cook_ends_with(drop).unwrap());
 }
 
 #[test]

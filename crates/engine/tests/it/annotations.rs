@@ -107,9 +107,10 @@ fn a_huge_stored_frame_color_stays_finite_when_it_is_read() {
     let xml = br#"<package><content><function><identifier v="Tinted"/><paramValue><dynamicValue><paramNodes/><GUIObjects>
         <GUIObject><type v="COMMENT"/><GUILayout><gpos v="0 0 -100"/><size v="64 64"/></GUILayout><GUIName v=""/><uid v="1"/>
         <frameColor v="1e20 0 0 1"/><isFrameVisible v="1"/></GUIObject></GUIObjects></dynamicValue></paramValue></function></content></package>"#;
-    let package = read_sbs(xml, "tinted.sbs", &|_| None).unwrap().pkg;
-    let color = package.graphs[0].frames[0].color;
+    let loaded = read_sbs(xml, "tinted.sbs", &|_| None).unwrap();
+    let color = loaded.pkg.graphs[0].frames[0].color;
     assert!(color.iter().all(|channel| channel.is_finite()), "{color:?}");
+    assert!(loaded.warnings.iter().any(|warning| warning.contains("frame color") && warning.contains("clamped")), "{:?}", loaded.warnings);
 }
 
 #[test]
@@ -118,12 +119,27 @@ fn invalid_frame_rects_leave_the_graph_unchanged() {
     let id = execute(&mut session, "graph.frame.add", &json!({"rect": null})).unwrap()["id"].as_u64().unwrap();
     let original = session.pkg.clone();
 
-    for rect in [json!([0, 0, 64]), json!([0, 0, "64", 64]), json!([0, 0, 1e300, 64]), json!([0, 0, -1e300, 64])] {
+    for rect in [json!([0, 0, 64]), json!([0, 0, "64", 64]), json!([0, 0, 1e300, 64]), json!([0, 0, -1e300, 64]), json!([2e38, 0, 2e38, 64])] {
         for (command, parameters) in [("graph.frame.add", json!({"rect": rect})), ("graph.frame.edit", json!({"id": id, "title": "Changed", "rect": rect}))] {
             let error = execute(&mut session, command, &parameters).unwrap_err();
             assert!(error.to_string().contains("rect"), "{error}");
             assert_eq!(session.pkg, original, "{command} {rect}");
         }
+    }
+}
+
+#[test]
+fn invalid_comment_and_pin_points_leave_the_graph_unchanged() {
+    let mut session = new_session();
+    let comment = execute(&mut session, "graph.comment.add", &json!({"at": null})).unwrap();
+    let original = session.pkg.clone();
+
+    for (command, parameters, key) in
+        [("graph.comment.edit", json!({"id": comment["id"], "text": "Changed", "size": [64]}), "size"), ("graph.pin.add", json!({"at": ["left", 0]}), "at")]
+    {
+        let error = execute(&mut session, command, &parameters).unwrap_err();
+        assert!(error.to_string().contains(&format!("`{key}`")), "{error}");
+        assert_eq!(session.pkg, original);
     }
 }
 

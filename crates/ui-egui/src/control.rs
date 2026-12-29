@@ -1255,8 +1255,7 @@ mod tests {
         }
     }
 
-    /// A shortcut that does not parse gives the command its default keys back, so `ui.set` refuses a new one and keeps
-    /// one from a settings file.
+    /// A shortcut that does not parse is ignored, and a command gets its default keys back when no usable shortcut remains.
     #[test]
     fn ui_set_refuses_new_shortcuts_that_do_not_parse() {
         let mut app = app();

@@ -68,8 +68,12 @@ pub(super) fn read_canvas_items(element: XmlNode, graph: &mut Graph, warnings: &
                 let channels = child_value(item, "frameColor").map(parse_floats).unwrap_or_default();
                 let color = match channels.as_slice() {
                     &[red, green, blue, alpha, ..] => {
-                        // A huge stored channel overflows when it is made linear, and commands refuse infinite colors
-                        let [red, green, blue] = [red, green, blue].map(|channel| srgb_to_linear(channel).min(f32::MAX));
+                        let linear = [red, green, blue].map(srgb_to_linear);
+                        if linear.iter().any(|channel| channel.is_infinite()) {
+                            warnings.add(format!("graph `{}`: frame color exceeds the linear float range and was clamped", graph.name));
+                        }
+
+                        let [red, green, blue] = linear.map(|channel| channel.min(f32::MAX));
                         [red, green, blue, alpha]
                     }
                     _ => [0.2, 0.4, 0.8, 0.25],

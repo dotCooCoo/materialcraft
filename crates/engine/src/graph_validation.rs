@@ -10,7 +10,7 @@ fn function_structure(graph: &FunctionGraph) -> Result<(), String> {
     Ok(())
 }
 
-/// The numbers a function keeps outside its constants.
+/// Checks function node positions, annotations, and choice constants.
 fn function_numbers(graph: &FunctionGraph) -> Result<(), String> {
     // SBS stores function choice constants as signed integers
     if graph.nodes.iter().any(|node| matches!(node.value, Some(Value::Enum(index)) if i32::try_from(index).is_err())) {
@@ -43,6 +43,10 @@ pub(crate) fn value(value: &Value) -> Result<(), String> {
 pub(crate) fn copied_numbers(nodes: &[Node]) -> Result<(), String> {
     let mut pending = Vec::new();
     for node in nodes {
+        if !all_finite(&node.pos) {
+            return Err("node positions must be finite".into());
+        }
+
         let pixel_size = node.base.pixel_size;
         if !all_finite(&pixel_size) || pixel_size.iter().any(|component| component.abs() > BaseParameters::MAX_PIXEL_SIZE) {
             return Err(format!("pixel size components must be finite and between -{0} and {0}", BaseParameters::MAX_PIXEL_SIZE));
@@ -92,7 +96,7 @@ fn push_nested<'a>(value: &'a Value, pending: &mut Vec<&'a Value>) {
     }
 }
 
-fn all_finite(numbers: &[f32]) -> bool {
+pub(crate) fn all_finite(numbers: &[f32]) -> bool {
     numbers.iter().all(|number| number.is_finite())
 }
 
@@ -127,8 +131,13 @@ pub(crate) fn storable_color([red, green, blue, alpha]: [f32; 4]) -> bool {
     alpha.is_finite() && all_finite(&[red, green, blue].map(materialcraft_core::linear_to_srgb))
 }
 
+/// Whether the position, the size and the far edges of a rectangle are finite.
+pub(crate) fn finite_rect([x, y, width, height]: [f32; 4]) -> bool {
+    (x + width).is_finite() && (y + height).is_finite()
+}
+
 fn annotation_numbers(annotations: &CanvasAnnotations) -> Result<(), String> {
-    let valid = annotations.frames.iter().all(|frame| all_finite(&frame.rect) && storable_color(frame.color))
+    let valid = annotations.frames.iter().all(|frame| finite_rect(frame.rect) && storable_color(frame.color))
         && annotations.comments.iter().all(|comment| all_finite(&comment.pos) && all_finite(&comment.size))
         && annotations.pins.iter().all(|pin| all_finite(&pin.pos));
     if valid { Ok(()) } else { Err("frame, comment and pin numbers must be finite".into()) }

@@ -158,6 +158,9 @@ pub(super) fn write(graph: &FunctionGraph, writer: &mut SbsWriter) -> Result<Str
             if matches!(value, Value::Enum(choice) if i32::try_from(*choice).is_err()) {
                 return Err("function choice constant exceeds the signed 32-bit integer range".into());
             }
+            if value.as_vec4().is_some_and(|components| components.iter().any(|component| !component.is_finite())) {
+                return Err("function numeric constants must be finite".into());
+            }
 
             // Loop limits require scalar integer data rather than an enum-style integer tag
             let constant = if let ("while", Value::Int(limit)) = (node.op.as_str(), value) {

@@ -61,17 +61,31 @@ fn function_constants_must_be_finite() {
     infinite["nodes"][0]["value"] = json!({"t": "float", "v": 1e300});
     let mut annotated = json!(function);
     annotated["annotations"] = json!({"pins": [{"id": 1, "name": "Far", "pos": [1e300, 0.0]}]});
+    let mut framed = json!(function);
+    framed["annotations"] = json!({"frames": [{"id": 1, "title": "Wide", "rect": [2e38, 0, 2e38, 64], "color": [0, 0, 0, 1]}]});
+    let mut clip = json!({"nodes": [session.graph().unwrap().node(owner).unwrap()], "connections": []});
+    let mut base_function = json!(FunctionGraph::constant(Value::Float2([1.0; 2])));
+    base_function["nodes"][0]["value"]["v"][1] = json!(1e300);
+    clip["nodes"][0]["base"]["functions"] = json!({"pixelsize": base_function});
     let original = session.pkg.clone();
 
     for (name, parameters) in [
         ("graph.function.set", json!({"target": created["target"], "function": annotated})),
+        ("graph.function.set", json!({"target": created["target"], "function": framed})),
         ("graph.node.function", json!({"id": owner, "param": "intensity", "function": infinite})),
         ("graph.function.set", json!({"target": created["target"], "function": infinite})),
         ("graph.function.edit", json!({"target": created["target"], "edit": {"action": "value", "id": output, "value": {"t": "float", "v": 1e300}}})),
+        ("edit.paste", json!({"clip": clip})),
     ] {
         let error = execute(&mut session, name, &parameters).unwrap_err();
         assert!(error.to_string().contains("finite"), "{name}: {error}");
         assert_eq!(session.pkg, original, "{name}");
+    }
+
+    for value in [Value::Float(f32::INFINITY), Value::Float2([0.0, f32::NAN])] {
+        session.graph_mut().unwrap().node_mut(owner).unwrap().functions.insert("intensity".into(), FunctionGraph::constant(value));
+        let error = formats::sbs::write_sbs(&session.pkg).unwrap_err();
+        assert!(error.to_string().contains("constants must be finite"), "{error}");
     }
 }
 

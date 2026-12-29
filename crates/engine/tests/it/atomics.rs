@@ -1,6 +1,6 @@
 use materialcraft_engine::{
     Session, atomic_sample,
-    core::{FunctionGraph, Graph, Package, Resource, ResourceBytes, Value, ValueType},
+    core::{BaseParameters, FunctionGraph, Graph, Package, Resource, ResourceBytes, Value, ValueType},
     execute,
     formats::sbs::{read_sbs, write_sbs},
 };
@@ -56,11 +56,23 @@ fn numbers_beyond_the_float_range_leave_the_graph_unchanged() {
         }
     }
 
-    let mut clip = copied;
-    clip["nodes"][0]["base"]["pixelSize"] = json!([1e300, 1.0]);
-    let error = execute(&mut session, "edit.paste", &json!({"clip": clip})).unwrap_err();
-    assert!(error.to_string().contains("pixel size"), "{error}");
-    assert_eq!(session.pkg, original);
+    for (path, value, message) in [
+        ("/base/pixelSize", json!([1e300, 1.0]), "pixel size"),
+        ("/base/pixelSize", json!([BaseParameters::MAX_PIXEL_SIZE + 1.0, 1.0]), "pixel size"),
+        ("/pos", json!([1e300, 0.0]), "node positions must be finite"),
+        ("/params/default", json!({"t": "curve", "v": {"points": [{"x": 0.0, "y": 0.0, "right": [0.25, 1e300]}]}}), "curve values must be finite"),
+        (
+            "/params/default",
+            json!({"t": "gradient", "v": {"keys": [{"pos": 0.0, "color": [0.0, 0.0, 0.0, 1.0], "midpoint": 1e300}]}}),
+            "gradient values must be finite",
+        ),
+    ] {
+        let mut clip = copied.clone();
+        *clip["nodes"][0].pointer_mut(path).unwrap() = value;
+        let error = execute(&mut session, "edit.paste", &json!({"clip": clip})).unwrap_err();
+        assert!(error.to_string().contains(message), "{error}");
+        assert_eq!(session.pkg, original);
+    }
 }
 
 #[test]

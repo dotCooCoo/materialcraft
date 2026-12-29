@@ -425,6 +425,12 @@ fn range_edits_are_atomic_and_clamps_apply_to_automation_and_instances() {
     }
     execute(&mut session, "graph.exposed.add", &json!({"id":"span","default":0.0,"min":-7,"max":42,"clamp":true})).unwrap();
     execute(&mut session, "graph.node.param", &json!({"id":id.0,"param":"identifier","value":"span"})).unwrap();
+    let before = session.pkg.clone();
+    let overflow = json!({"id": id.0, "param": "default", "value": {"t": "float", "v": 1e300}});
+    let error = execute(&mut session, "graph.node.param", &overflow).unwrap_err();
+    assert!(error.to_string().contains("finite"), "{error}");
+    assert_eq!(session.pkg, before);
+
     execute(&mut session, "graph.node.param", &json!({"id":id.0,"param":"default","value":100})).unwrap();
 
     assert_eq!(session.graph().unwrap().node(id).unwrap().params["default"], Value::Float(42.0));

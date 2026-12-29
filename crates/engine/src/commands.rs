@@ -221,6 +221,16 @@ pub(crate) fn point(p: &J, key: &str) -> Option<[f32; 2]> {
     (x.is_finite() && y.is_finite()).then_some([x, y])
 }
 
+/// The point in `key`, or `None` when it is omitted or null. Anything else but two finite numbers is an error.
+pub(crate) fn optional_point(command: &str, parameters: &J, key: &str) -> Result<Option<[f32; 2]>> {
+    let Some(value) = parameters.get(key).filter(|value| !value.is_null()) else { return Ok(None) };
+
+    point(parameters, key)
+        .filter(|_| value.as_array().is_some_and(|values| values.len() == 2))
+        .map(Some)
+        .ok_or_else(|| bad(command, format!("`{key}` takes two finite numbers")))
+}
+
 /// Automation requests are separate undo steps unless the caller explicitly groups a gesture
 pub fn execute_request(session: &mut Session, id: &str, params: &J) -> Result<J> {
     let merged = params.get("merge").and_then(J::as_bool) == Some(true);

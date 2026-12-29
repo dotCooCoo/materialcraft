@@ -44,8 +44,8 @@ fn parse_rect(rect: &J) -> Option<[f32; 4]> {
         return None;
     }
 
-    let (width, height) = (width.max(10.0), height.max(10.0));
-    ((x + width).is_finite() && (y + height).is_finite()).then_some([x, y, width, height])
+    let rect = [x, y, width.max(10.0), height.max(10.0)];
+    crate::graph_validation::finite_rect(rect).then_some(rect)
 }
 
 fn color_of(command: &str, parameters: &J) -> Result<Option<[f32; 4]>> {

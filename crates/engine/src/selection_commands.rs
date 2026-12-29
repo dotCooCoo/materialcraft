@@ -1,5 +1,6 @@
 //! Targeted selection and clipboard commands for standalone and embedded graphs
 
+use crate::graph_validation::all_finite;
 use crate::{EmbeddedClipboard, Result, Session, commands::bad, graph_edit, selection_target::SelectionTarget};
 use materialcraft_core::{FunctionGraph, NodeId, PatternGraph, Value};
 use serde_json::{Value as Json, json};
@@ -111,6 +112,17 @@ fn run(session: &mut Session, command: &str, parameters: &Json, target: Selectio
     let snap = session.snap_grid(parameters.get("snapToGrid").and_then(Json::as_bool).unwrap_or(false));
     let supplied: Option<EmbeddedClipboard> =
         parameters.get("clip").cloned().map(serde_json::from_value).transpose().map_err(|error| bad(command, error.to_string()))?;
+    if matches!(command, "edit.paste" | "edit.pasteWithoutLinks") {
+        let valid = match &supplied {
+            Some(EmbeddedClipboard::Function { nodes, .. }) => nodes.iter().all(|node| all_finite(&node.pos)),
+            Some(EmbeddedClipboard::Pattern { nodes, .. }) => nodes.iter().all(|node| all_finite(&node.position)),
+            None => true,
+        };
+        if !valid {
+            return Err(bad(command, "bad clip: node positions must be finite"));
+        }
+    }
+
     let clipboard = supplied.as_ref().or(session.embedded_clipboard.as_ref());
     let copying = matches!(command, "edit.copy" | "edit.cut");
     let updated_clipboard = match &target {

@@ -723,7 +723,7 @@ fn build_relief(base: &Arc<Scene>, height: NodeOutput, has_normal: bool, view: &
 fn spawn_relief(app: &mut MaterialCraftApp, ctx: &egui::Context, key: u64, build: impl FnOnce() -> Option<Arc<Scene>> + Send + 'static) -> std::io::Result<()> {
     let (tx, rx) = std::sync::mpsc::channel();
     let (repaint, viewport) = (ctx.clone(), ctx.viewport_id());
-    std::thread::Builder::new().name("materialcraft-relief".into()).spawn(move || {
+    app.workers.spawn("materialcraft-relief", move || {
         let _ = tx.send(build());
         repaint.request_repaint_of(viewport);
     })?;
@@ -1098,7 +1098,7 @@ fn start_full(app: &mut MaterialCraftApp, ctx: &egui::Context, rect: Rect, key: 
     let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let (tx, rx) = std::sync::mpsc::channel();
     let (stop, repaint, viewport) = (cancel.clone(), ctx.clone(), ctx.viewport_id());
-    let spawned = std::thread::Builder::new().name("materialcraft-view3d".into()).spawn(move || {
+    let spawned = app.workers.spawn("materialcraft-view3d", move || {
         let started = crate::now_ms();
 
         // A relief raised on the device is drawn from its host copy, raised here
@@ -1112,7 +1112,7 @@ fn start_full(app: &mut MaterialCraftApp, ctx: &egui::Context, rect: Rect, key: 
     });
 
     match spawned {
-        Ok(_) => app.view3d.job = Some(FrameJob { key, size, cancel, rx }),
+        Ok(()) => app.view3d.job = Some(FrameJob { key, size, cancel, rx }),
         Err(error) => {
             log::warn!("could not start a 3D view render thread ({error}); rendering here");
             if let Some(frame) = render_now(app, ctx, (width, height), samples, true) {

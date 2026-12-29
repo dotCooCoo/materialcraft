@@ -51,7 +51,7 @@ fn hidden_3d_view_recovers_the_worker_viewport_without_publishing_its_frame() {
     let Some((_adapter, display)) = crate::native_adapter_test(display) else { return };
     let mut app = MaterialCraftApp::headless(materialcraft_engine::new_session(), crate::UiState::default());
     app.session.cook_resources.gpu_filters = true;
-    let mut gpu = GpuView::new(&display).unwrap();
+    let mut gpu = GpuView::new(&display, &app.workers).unwrap();
     let mut viewport = GpuViewport::new(&display.device, &display.queue, gpu.health.clone());
     let (send, result) = mpsc::channel();
     gpu.pending = Some(Pending { key: 1, full: true, area: (16, 16), content: 1, renders: 0, result });
@@ -79,7 +79,7 @@ fn a_finished_frame_cannot_republish_a_relief_after_its_host_read_failed() {
 
     let mut app = MaterialCraftApp::headless(materialcraft_engine::new_session(), crate::UiState::default());
     app.session.cook_resources.gpu_filters = true;
-    let mut gpu = GpuView::new(&display).unwrap();
+    let mut gpu = GpuView::new(&display, &app.workers).unwrap();
     let mut viewport = GpuViewport::new(&display.device, &display.queue, gpu.health.clone());
     let read_health = DeviceHealth::new();
     let scene = raised(&display, read_health.clone(), "cube");

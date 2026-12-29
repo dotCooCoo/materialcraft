@@ -204,9 +204,19 @@ impl View3dState {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn attach_gpu(&mut self, display: &eframe::egui_wgpu::RenderState) -> Option<materialcraft_render::DeviceHealth> {
-        self.gpu = super::gpu_view::GpuView::new(display);
+    pub(crate) fn attach_gpu(
+        &mut self,
+        display: &eframe::egui_wgpu::RenderState,
+        workers: &Arc<crate::worker_threads::WorkerThreads>,
+    ) -> Option<materialcraft_render::DeviceHealth> {
+        self.gpu = super::gpu_view::GpuView::new(display, workers);
         self.gpu.as_ref().map(|gpu| gpu.health.clone())
+    }
+
+    /// Cancels the full-quality frame a worker is rendering
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn cancel_frame(&mut self) {
+        self.job = None;
     }
 
     /// Start compiling the GPU viewport's pipelines ahead of its first frame

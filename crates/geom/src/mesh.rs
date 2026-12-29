@@ -11,7 +11,9 @@ use edge_split::EdgeSplit;
 
 /// MikkTSpace tangents, one per vertex: a vertex shared by triangles with mirrored UVs takes the
 /// frame of the last corner that uses it. The vertices and indices stay as they are; missing
-/// normals are computed and missing UVs are zero.
+/// normals are computed, and UVs that are not one per vertex become zero. On a mesh that
+/// [`Mesh::compute_tangents_split`] does not split, one with indices or attribute counts that do
+/// not fit its vertices, such a vertex takes the frame of its first corner.
 pub fn compute_tangents(mesh: &mut Mesh) {
     let vertices = mesh.positions.len();
     let indices = mesh.indices.clone();
@@ -44,7 +46,8 @@ pub fn compute_tangents(mesh: &mut Mesh) {
 /// edges into `factor` equal parts (shared edges share their points); attributes are interpolated
 /// and submesh ranges keep their triangles. An edge's points do not depend on which way a
 /// triangle runs along it, so copies of one edge along a seam get the very same points.
-/// The result has no polygon diagonals.
+/// A factor of 0 counts as 1, triangles with an index out of range are left out, and the result
+/// has no polygon diagonals.
 pub fn subdivided_into(mesh: &Mesh, factor: usize) -> Mesh {
     let vertex_count = mesh.positions.len();
     let complete = |t: &&[u32; 3]| t.iter().all(|&i| (i as usize) < vertex_count);
@@ -182,6 +185,13 @@ mod tests {
         compute_tangents(&mut reversed);
 
         assert!(reversed.tangents[1].w < 0.0 && reversed.tangents[4].w < 0.0, "{:?}", reversed.tangents);
+
+        // Incomplete colors leave the first corner's frame, here the left quad's
+        let mut incomplete = mirrored_quads();
+        incomplete.colors.pop();
+        compute_tangents(&mut incomplete);
+
+        assert!(incomplete.tangents[1].w < 0.0 && incomplete.tangents[4].w < 0.0, "{:?}", incomplete.tangents);
     }
 
     /// Each triangle as its corners' position bits, turned to start at its smallest corner so the
@@ -216,6 +226,12 @@ mod tests {
         let mut damaged = colored.clone();
         damaged.indices.extend_from_slice(&[0, 2, 99]);
         assert_eq!(subdivided_into(&damaged, 3), subdivided_into(&colored, 3));
+        assert_eq!(subdivided_into(&colored, 0), subdivided_into(&colored, 1));
+
+        // Another UV layout is split like the first one
+        colored.extra_uvs = vec![colored.uvs.iter().map(|uv| *uv * 2.0).collect()];
+        let split = subdivided_into(&colored, 4);
+        assert_eq!(split.extra_uvs, [split.uvs.iter().map(|uv| *uv * 2.0).collect::<Vec<_>>()]);
 
         for (id, mesh) in split_meshes().chain([("colored", colored)]) {
             let (split, midpoints) = (subdivided_into(&mesh, 2), mesh.subdivided());

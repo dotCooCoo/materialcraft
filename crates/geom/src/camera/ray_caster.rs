@@ -14,6 +14,8 @@ pub struct RayCaster {
 }
 
 impl RayCaster {
+    /// The rays of `camera` at `aspect`, set up once for many [`RayCaster::ray`] calls;
+    /// [`OrbitCamera::ray`] gives a single one.
     pub fn new(camera: &OrbitCamera, aspect: f32) -> RayCaster {
         RayCaster { inverse: camera.view_proj(aspect).inverse(), eye: camera.eye(), forward: camera.forward() }
     }

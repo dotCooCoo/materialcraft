@@ -505,7 +505,7 @@ pub fn camera(scene: &Scene, s: &Settings) -> OrbitCamera {
 }
 
 /// `s.target` after panning the view by (dx, dy) viewport heights: the scene follows the pointer.
-/// A pan that leaves no finite view does not move it; non-finite parts become 0.
+/// A pan that leaves no finite view does not move it, and a target that is not finite counts as 0.
 pub fn pan(scene: &Scene, s: &Settings, dx: f32, dy: f32) -> [f32; 3] {
     let mut cam = camera(scene, s);
     cam.pan(dx, dy);
@@ -1622,9 +1622,9 @@ mod tests {
 
         assert!(back.iter().all(|v| v.abs() < 1e-4), "{back:?}");
 
-        let far = pan(&scene, &s, 1e9, f32::NAN);
+        let stayed = pan(&scene, &right, 1e9, f32::NAN);
 
-        assert!(far.iter().all(|v| v.is_finite()), "{far:?}");
+        assert!(stayed.iter().zip(&right.target).all(|(a, b)| (a - b).abs() < 1e-5), "{stayed:?}");
 
         for target in [[f32::NAN, 0.0, 0.0], [0.0, f32::INFINITY, 0.0], [0.0, 0.0, f32::MAX]] {
             let cam = camera(&scene, &Settings { target, ..s });

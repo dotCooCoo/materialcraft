@@ -6,7 +6,7 @@ use std::f32::consts::{PI, TAU};
 
 use glam::{Vec2, Vec3};
 
-use crate::{Mesh, Result, SubMesh, compute_tangents};
+use crate::{Mesh, SubMesh, compute_tangents};
 
 /// A UV-space rectangle: origin and size.
 #[derive(Clone, Copy, Debug)]
@@ -70,6 +70,13 @@ impl Builder {
         };
         compute_tangents(&mut m);
         m
+    }
+}
+
+/// Append a part built here, which can only fail for lack of memory
+fn add_part(mesh: &mut Mesh, part: &Mesh) {
+    if mesh.append(part).is_err() {
+        std::alloc::handle_alloc_error(std::alloc::Layout::for_value(part.positions.as_slice()));
     }
 }
 
@@ -328,7 +335,7 @@ pub fn plane(size: f32, subdivisions: usize) -> Mesh {
 }
 
 /// Two planes side by side on UV tiles 1001 and 1002 (UDIM): one material, 4 × 2 units.
-pub fn udim_plane() -> Result<Mesh> {
+pub fn udim_plane() -> Mesh {
     let mut m = plane(2.0, 16);
     let mut right = m.clone();
     for p in &mut m.positions {
@@ -342,16 +349,16 @@ pub fn udim_plane() -> Result<Mesh> {
     }
     right.materials.clear();
     right.submeshes.clear();
-    m.append(&right)?;
+    add_part(&mut m, &right);
     let count = m.indices.len() as u32;
     if let Some(s) = m.submeshes.first_mut() {
         s.count = count;
     }
-    Ok(m)
+    m
 }
 
 /// The default project mesh: a ball on a beveled pedestal, two materials ("Ball", "Base").
-pub fn material_ball() -> Result<Mesh> {
+pub fn material_ball() -> Mesh {
     let mut ball = Builder::default();
     sphere_into(&mut ball, Vec3::new(0.0, 1.32, 0.0), 1.0, 128, 64, UvRect::FULL);
     let mut ball = ball.finish("Ball");
@@ -377,13 +384,13 @@ pub fn material_ball() -> Result<Mesh> {
     }
     revolved_into(&mut base, Vec3::ZERO, &profile, 128, &[(top + 0.06, 0.42, true), (bot, r - bev, false)]);
     let base = base.finish("Base");
-    ball.append(&base)?;
-    Ok(ball)
+    add_part(&mut ball, &base);
+    ball
 }
 
 /// A small showcase scene: a beveled crate with a rounded lid and a cylinder handle, in three
 /// materials (used for demo projects and tests of multiple texture sets).
-pub fn crate_scene() -> Result<Mesh> {
+pub fn crate_scene() -> Mesh {
     let mut body = Builder::default();
     let (body_half, lid_half) = (Vec3::new(1.2, 0.8, 0.8), Vec3::new(1.28, 0.12, 0.88));
 
@@ -393,7 +400,7 @@ pub fn crate_scene() -> Result<Mesh> {
     let mut m = body.finish("Crate");
     let mut lid = Builder::default();
     rounded_box_into(&mut lid, Vec3::new(0.0, 1.72, 0.0), lid_half, 0.08, unit, ROUNDED_BOX_STEP);
-    m.append(&lid.finish("Lid"))?;
+    add_part(&mut m, &lid.finish("Lid"));
     let mut handle = torus(0.32, 0.07, 64, 24);
     for p in &mut handle.positions {
         *p = Vec3::new(p.x, p.z, -p.y) + Vec3::new(0.0, 1.84, 0.0);
@@ -406,8 +413,8 @@ pub fn crate_scene() -> Result<Mesh> {
         s.name = "Handle".into();
     }
     compute_tangents(&mut handle);
-    m.append(&handle)?;
-    Ok(m)
+    add_part(&mut m, &handle);
+    m
 }
 
 /// Squares along each side of the high-resolution plane
@@ -444,13 +451,13 @@ pub fn hollow_box(size: f32) -> Mesh {
 }
 
 /// The hollow box with a cube half its size standing on its floor
-pub fn inner_box(size: f32) -> Result<Mesh> {
+pub fn inner_box(size: f32) -> Mesh {
     let mut mesh = hollow_box(size);
     let mut inner = cube(size * 0.5);
 
     inner.positions.iter_mut().for_each(|position| position.y -= size * 0.25);
-    mesh.append(&inner)?;
-    Ok(mesh)
+    add_part(&mut mesh, &inner);
+    mesh
 }
 
 /// A cylinder along Y whose rims are rounded with radius `bevel`
@@ -508,16 +515,15 @@ fn rename(mesh: &mut Mesh, name: &str) {
     }
 }
 
-/// Built-in mesh by id (`builtin:<id>` in project files); `None` for an unknown id, or when memory
-/// for the parts of a scene runs out.
+/// Built-in mesh by id (`builtin:<id>` in project files).
 pub fn builtin(id: &str) -> Option<Mesh> {
     Some(match id {
-        "material_ball" | "materialball" | "ball" => material_ball().ok()?,
+        "material_ball" | "materialball" | "ball" => material_ball(),
         "sphere" => sphere(1.0, 128, 64),
         "sphere_2_tiles" => sphere_two_tiles(),
         "cube" => cube(2.0),
         "hollow_box" => hollow_box(2.0),
-        "inner_box" => inner_box(2.0).ok()?,
+        "inner_box" => inner_box(2.0),
         "rounded_cube" | "roundedcube" | "box" => rounded_box(Vec3::ONE, 0.15),
         "cylinder" => cylinder(1.0, 2.0, 96),
         "rounded_cylinder" => rounded_cylinder(1.0, 2.0, 0.2, 96),
@@ -525,8 +531,8 @@ pub fn builtin(id: &str) -> Option<Mesh> {
         "plane" => plane(2.0, 16),
         "plane_hi_res" => plane(2.0, HI_RES_PLANE_SUBDIVISIONS),
         "cloth" => cloth(2.0),
-        "crate" => crate_scene().ok()?,
-        "udim_plane" | "udimplane" => udim_plane().ok()?,
+        "crate" => crate_scene(),
+        "udim_plane" | "udimplane" => udim_plane(),
         _ => return None,
     })
 }
@@ -593,7 +599,7 @@ mod tests {
             check(&m, max_u);
         }
         assert!(builtin("nope").is_none());
-        assert_eq!(udim_plane().unwrap().uv_tiles(0).into_iter().collect::<Vec<_>>(), vec![(0, 0), (1, 0)]);
+        assert_eq!(udim_plane().uv_tiles(0).into_iter().collect::<Vec<_>>(), vec![(0, 0), (1, 0)]);
     }
 
     #[test]
@@ -643,9 +649,8 @@ mod tests {
         let (solid, hollow) = (cube(2.0), hollow_box(2.0));
         assert_eq!(hollow.triangle_count(), solid.triangle_count());
         assert!(hollow.positions.iter().zip(&hollow.normals).all(|(position, normal)| position.dot(*normal) < 0.0), "the faces point inward");
-        let nested = inner_box(2.0).unwrap();
-        assert_eq!(nested.triangle_count(), solid.triangle_count() * 2);
-        assert!((size(&nested) - Vec3::splat(2.0)).length() < 1e-5, "the inner cube stays inside");
+        assert_eq!(inner_box(2.0).triangle_count(), solid.triangle_count() * 2);
+        assert!((size(&inner_box(2.0)) - Vec3::splat(2.0)).length() < 1e-5, "the inner cube stays inside");
 
         let rounded = size(&rounded_cylinder(1.0, 2.0, 0.2, 96));
         assert!((rounded - Vec3::splat(2.0)).length() < 1e-3, "{rounded:?}");
@@ -790,7 +795,7 @@ mod tests {
 
     #[test]
     fn material_ball_has_two_materials() {
-        let m = material_ball().unwrap();
+        let m = material_ball();
         assert_eq!(m.materials, vec!["Ball".to_string(), "Base".to_string()]);
         assert!(m.triangles_of(0).count() > 0 && m.triangles_of(1).count() > 0);
     }

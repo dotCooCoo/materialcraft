@@ -486,7 +486,7 @@ fn transmission_dispersion_splits_opposite_edges_of_white_light() {
     let scene = Scene::builtin("sphere");
     // Bright vertical bars give both rising and falling edges in the refracted sky
     let data = (0..256 * 128).map(|x| [if x % 16 < 8 { 0.7 } else { 0.0 }; 3]).collect();
-    let sky = EnvImage { width: 256, height: 128, data };
+    let sky = EnvImage::try_from_linear(256, 128, data, &Default::default()).unwrap();
     let light = Lighting { name: "bars".into(), panorama: None, specular: vec![sky], sh: [[0.0; 3]; 9] };
     let picture = |view: &View3d| render(&scene, &Maps::default(), &light, &Settings::for_view(view), WIDTH, HEIGHT);
     let mut view = View3d { background_color: [0.0; 3], color_space: ColorSpace::Srgb, ..plain() };

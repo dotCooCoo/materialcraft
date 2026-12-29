@@ -154,12 +154,12 @@ fn library_render(library: &Arc<NodeLibrary>, key: &LibraryThumb, side: u32, can
         LibraryThumb::Environment(file) => {
             let mut photo = materialcraft_render::ibl::panorama(file)?;
             let height = (side / 2).max(1);
-            while photo.width / 2 >= side.max(1) {
+            while photo.width() / 2 >= side.max(1) {
                 if cancel.is_cancelled() {
                     return None;
                 }
 
-                photo = photo.half();
+                photo = photo.try_half(&Default::default()).ok()?;
             }
 
             if cancel.is_cancelled() {
@@ -176,7 +176,7 @@ fn library_render(library: &Arc<NodeLibrary>, key: &LibraryThumb, side: u32, can
                     let direction = materialcraft_render::ibl::dir_of((x as f32 + 0.5) / side as f32, (y as f32 + 0.5) / height as f32);
                     let rgb = photo
                         .sample(direction)
-                        .to_array()
+                        .ok()?
                         .map(|v| (materialcraft_engine::image::linear_to_srgb(v / (1.0 + v.max(0.0))).clamp(0.0, 1.0) * 255.0).round() as u8);
                     pixels.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
                 }

@@ -16,6 +16,7 @@ pub use ground::Ground;
 pub use path_pass::PathPass;
 
 use crate::{Displacement, Light, Look, Relief};
+use craft_pbr::{EnvImage, Limits, PbrError, PrefilterOptions};
 use craft_texture::{Image, linear_to_srgb};
 use materialcraft_geom::camera::RayCaster;
 use materialcraft_geom::glam::{Vec2, Vec3};
@@ -23,7 +24,7 @@ use materialcraft_geom::view::{Background, ColorSpace, DiagnosticMode, MeshInfo,
 use materialcraft_geom::{Bvh, Mesh, OrbitCamera};
 use rayon::prelude::*;
 
-use crate::ibl::{self, EnvImage};
+use crate::ibl;
 use crate::relief_mesh::{ReliefMesh, subdivision_factor};
 
 mod output;
@@ -338,23 +339,39 @@ pub struct Lighting {
 }
 
 impl Lighting {
+    /// Lights with the bundled panorama for `id` when available, or with its procedural environment.
+    /// An unknown `id` uses the default studio.
     pub fn new(id: &str) -> Lighting {
-        const LIGHTING_WIDTH: u32 = 256;
-
         let panorama = ibl::panorama(id);
 
+        // The sizes are fixed and within the limits, so filtering fails only when an allocation does
+        let (specular, sh) =
+            Self::filtered(id, panorama.as_ref()).unwrap_or_else(|_| std::alloc::handle_alloc_error(std::alloc::Layout::new::<[[f32; 3]; 256 * 128]>()));
+        Lighting { name: id.into(), panorama, specular, sh }
+    }
+
+    /// The specular chain and the diffuse coefficients of a panorama, or of `id`'s procedural environment
+    fn filtered(id: &str, panorama: Option<&EnvImage>) -> Result<(Vec<EnvImage>, [[f32; 3]; 9]), PbrError> {
+        const LIGHTING_WIDTH: u32 = 256;
+
+        let limits = Limits::default();
+        let mut options = PrefilterOptions::default();
+        options.levels = 6;
+        options.samples = 128;
+        options.firefly_cap = Some(64.0);
+
         // Retain the full sky while integrating lighting at a lower resolution
-        let env = panorama.as_ref().map_or_else(|| ibl::environment(ibl::by_id(id), LIGHTING_WIDTH), |photo| photo.half().half());
-        Lighting { name: id.into(), panorama, specular: ibl::prefilter(&env, 6), sh: ibl::sh9(&env) }
+        let env = match panorama {
+            Some(photo) => photo.try_half(&limits)?.try_half(&limits)?,
+            None => ibl::procedural(id, LIGHTING_WIDTH)?,
+        };
+        Ok((craft_pbr::try_prefilter(&env, &options, &limits)?, craft_pbr::try_sh9(&env, &limits)?))
     }
 
     fn diffuse(&self, n: Vec3) -> Vec3 {
-        let b = ibl::sh_basis(n);
-        let mut c = Vec3::ZERO;
-        for k in 0..9 {
-            c += Vec3::from(self.sh[k]) * b[k];
-        }
-        c.max(Vec3::ZERO)
+        let basis = ibl::sh_basis(n);
+        let light: Vec3 = self.sh.iter().zip(basis).map(|(light, band)| Vec3::from(*light) * band).sum();
+        light.max(Vec3::ZERO)
     }
 
     fn specular(&self, r: Vec3, rough: f32) -> Vec3 {
@@ -366,10 +383,28 @@ impl Lighting {
         let l = rough.clamp(0.0, 1.0) * (levels - 1) as f32;
         let i = (l.floor() as usize).min(levels - 1);
         let j = (i + 1).min(levels - 1);
-        let uv = ibl::uv_of(r);
-        let (a, b) = (self.specular[i].sample_uv(uv), self.specular[j].sample_uv(uv));
-        a.lerp(b, l - i as f32)
+        let uv = craft_pbr::uv_of(r.to_array());
+        sky_light(&self.specular[i], uv).lerp(sky_light(&self.specular[j], uv), l - i as f32)
     }
+}
+
+/// Bilinear lookup by equirect coordinates: [`craft_pbr::uv_of`] a direction once to look it up in several levels
+fn sky_light(environment: &EnvImage, [u, v]: [f32; 2]) -> Vec3 {
+    let (width, height) = (i64::from(environment.width()), i64::from(environment.height()));
+    let pixels = environment.pixels();
+    let pixel = |x: i64, y: i64| pixels.get((y.clamp(0, height - 1) * width + x.rem_euclid(width)) as usize).map_or(Vec3::ZERO, |light| Vec3::from(*light));
+
+    let (x, y) = (u * width as f32 - 0.5, v * height as f32 - 0.5);
+    let (left, top) = (x.floor(), y.floor());
+    let (x0, y0) = (left as i64, top as i64);
+    let above = pixel(x0, y0).lerp(pixel(x0 + 1, y0), x - left);
+    let below = pixel(x0, y0 + 1).lerp(pixel(x0 + 1, y0 + 1), x - left);
+    above.lerp(below, y - top)
+}
+
+/// Point `i` of `n` of the Hammersley set, for `i` below `n`
+fn hammersley(i: u32, n: u32) -> Vec2 {
+    craft_pbr::hammersley(i, n).map_or(Vec2::ZERO, Vec2::from)
 }
 
 /// Camera and look.
@@ -473,7 +508,7 @@ fn light_open(scene: &Scene, s: &Settings, px: &Px, from: Vec3, light: Vec3) -> 
     let rays = s.shadow_samples.max(1);
     let open = (0..rays)
         .filter(|&i| {
-            let u = (ibl::hammersley(i, rays) + Vec2::new(0.5 / rays as f32, 0.0) + px.jitter).fract();
+            let u = (hammersley(i, rays) + Vec2::new(0.5 / rays as f32, 0.0) + px.jitter).fract();
             let (r, phi) = (u.x.sqrt() * LIGHT_SIZE * scene.radius, u.y * std::f32::consts::TAU);
             let to = light + side * (r * phi.cos()) + up * (r * phi.sin()) - from;
             let distance = to.length();
@@ -668,7 +703,7 @@ fn ambient_occlusion(scene: &Scene, p: Vec3, n: Vec3, rays: u32, jitter: Vec2) -
     let reach = scene.radius * 0.3;
     let open = (0..rays)
         .filter(|&i| {
-            let u = (ibl::hammersley(i, rays) + jitter).fract();
+            let u = (hammersley(i, rays) + jitter).fract();
             let (r, phi) = (u.x.sqrt(), u.y * std::f32::consts::TAU);
             let d = t * (r * phi.cos()) + b * (r * phi.sin()) + n * (1.0 - u.x).max(0.0).sqrt();
             !scene.bvh.occluded(p, d, reach)
@@ -1153,7 +1188,7 @@ fn ground_color(scene: &Scene, light: &Lighting, s: &Settings, point: Vec3, px: 
     let reach = scene.radius * GROUND_REACH;
     let open = (0..GROUND_RAYS)
         .filter(|&i| {
-            let u = (ibl::hammersley(i, GROUND_RAYS) + px.jitter).fract();
+            let u = (hammersley(i, GROUND_RAYS) + px.jitter).fract();
             let (r, phi) = (u.x.sqrt(), u.y * std::f32::consts::TAU);
             let d = t * (r * phi.cos()) + b * (r * phi.sin()) + Vec3::Y * (1.0 - u.x).max(0.0).sqrt();
             !scene.bvh.occluded(start, d, reach)
@@ -1310,7 +1345,7 @@ pub fn render_cancellable(scene: &Scene, maps: &Maps, light: &Lighting, s: &Sett
                 let miss = match (s.background, environment) {
                     (Background::Studio, _) => behind(backdrop(Vec2::new(px, py), studio)),
                     (Background::Color, _) => uniform,
-                    (Background::Environment, Some(e)) => behind(e.sample(rotate_y(ray.dir, env_turn)) * exposure),
+                    (Background::Environment, Some(e)) => behind(sky_light(e, craft_pbr::uv_of(rotate_y(ray.dir, env_turn).to_array())) * exposure),
                     (Background::Environment, _) => Vec3::ZERO,
                 };
                 acc += trace(scene, maps, light, s, origin, ray.dir, reach, &p, k, miss);
@@ -1349,6 +1384,11 @@ mod tests {
     use std::collections::HashMap;
 
     #[test]
+    fn zero_normal_receives_diffuse_light() {
+        assert!(Lighting::new("contrast").diffuse(Vec3::ZERO).max_element() > 0.0);
+    }
+
+    #[test]
     fn the_studio_panorama_is_visible_with_lighting_off_and_rotates_behind_the_mesh() {
         let scene = Scene::builtin("sphere");
         let light = Lighting::new("studio");
@@ -1358,8 +1398,8 @@ mod tests {
         let frame = render(&scene, &maps, &light, &settings, 64, 48);
         let ray = camera(&scene, &settings).ray(Vec2::new(1.0 / 64.0 - 1.0, 1.0 - 1.0 / 48.0), 64.0 / 48.0);
         let expected = photo
-            .sample(rotate_y(ray.dir, (-settings.env_rotation).to_radians().sin_cos()))
-            .to_array()
+            .sample(rotate_y(ray.dir, (-settings.env_rotation).to_radians().sin_cos()).to_array())
+            .unwrap()
             .map(|v| quantized(linear_to_srgb(tone_map(settings.color_space, v * 2f32.powf(settings.exposure)))));
 
         assert_eq!(&frame[..3], &expected);

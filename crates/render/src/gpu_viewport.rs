@@ -308,7 +308,7 @@ impl GpuViewport {
             self.environment = None;
             self.panorama = None;
             let first = light.specular.first().ok_or(RenderError::Unsupported)?;
-            let texture = map_texture::texture(&self.device, [first.width, first.height], light.specular.len() as u32);
+            let texture = map_texture::texture(&self.device, [first.width(), first.height()], light.specular.len() as u32);
             for (mip, level) in light.specular.iter().enumerate() {
                 map_texture::upload_environment(&self.queue, &texture, mip as u32, level);
             }
@@ -320,7 +320,7 @@ impl GpuViewport {
             && let Some(panorama) = &light.panorama
         {
             self.panorama.get_or_insert_with(|| {
-                let size = [panorama.width, panorama.height];
+                let size = [panorama.width(), panorama.height()];
                 let texture = map_texture::texture(&self.device, size, 1);
                 map_texture::upload_environment(&self.queue, &texture, 0, panorama);
                 texture.create_view(&Default::default())
@@ -1217,7 +1217,7 @@ mod tests {
             let light = Arc::new(Lighting::new(id));
             let owner = Arc::downgrade(&light);
             let photo = light.panorama.as_ref().expect(file);
-            assert!(photo.width > light.specular[0].width && photo.height > light.specular[0].height);
+            assert!(photo.width() > light.specular[0].width() && photo.height() > light.specular[0].height());
             for rotation in [0.0, 90.0] {
                 let settings = Settings { env_light: false, background: Background::Environment, env_rotation: rotation, ..Settings::default() };
                 let cpu = crate::render(&scene, &crate::Maps::default(), &light, &settings, 48, 32);
@@ -1233,7 +1233,7 @@ mod tests {
                 assert_eq!(allocations.len(), initial_count + 2, "only the current lighting mip chain and panorama should remain");
             }
 
-            eprintln!("{id}: panorama {} bytes, source texture allocations {allocations:?}", photo.data.len() * size_of::<[f32; 3]>());
+            eprintln!("{id}: panorama {} bytes, source texture allocations {allocations:?}", photo.pixels().len() * size_of::<[f32; 3]>());
             drop(light);
             assert!(owner.upgrade().is_none(), "the GPU cache retained the CPU lighting");
         }

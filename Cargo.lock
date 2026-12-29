@@ -1724,6 +1724,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-pbr"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=3042ad57885215dfc11953de97a355b6fe771598#3042ad57885215dfc11953de97a355b6fe771598"
+dependencies = [
+ "craft-texture",
+ "rayon",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "craft-pdf"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=3042ad57885215dfc11953de97a355b6fe771598#3042ad57885215dfc11953de97a355b6fe771598"
@@ -4594,6 +4604,7 @@ version = "0.5.1"
 dependencies = [
  "bytemuck",
  "craft-gpu-device",
+ "craft-pbr",
  "craft-texture",
  "half",
  "image",

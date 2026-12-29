@@ -154,6 +154,8 @@ craft-nightly = { git = "https://github.com/storytold/craft-libs", rev = "3042ad
 craft-png = { version = "0.1.0", git = "https://github.com/storytold/craft-libs", rev = "3042ad57885215dfc11953de97a355b6fe771598" }
 # Parse the optional shared font catalog at build time; the font repository is not a dependency
 craft-fonts-build = { git = "https://github.com/storytold/craft-libs", rev = "3042ad57885215dfc11953de97a355b6fe771598" }
+# Environment images and their filtering for the preview's lighting: storytold/craft-libs, MIT OR Apache-2.0
+craft-pbr = { git = "https://github.com/storytold/craft-libs", rev = "3042ad57885215dfc11953de97a355b6fe771598", features = ["parallel"] }
 # Float image planes and texture sampling for node cooking: storytold/craft-libs, MIT OR Apache-2.0
 craft-texture = { git = "https://github.com/storytold/craft-libs", rev = "3042ad57885215dfc11953de97a355b6fe771598", features = ["parallel"] }
 
@@ -257,6 +259,8 @@ opt-level = "s"
 
 # Node cooking and the vector math under it run per pixel.
 [profile.wasm-release.package.craft-texture]
+opt-level = 3
+[profile.wasm-release.package.craft-pbr]
 opt-level = 3
 [profile.wasm-release.package.materialcraft-nodes]
 opt-level = 3

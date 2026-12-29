@@ -237,14 +237,15 @@ pub(super) fn half(sample: f32) -> u16 {
     half::f16::from_f32(sample.clamp(-limit, limit)).to_bits()
 }
 
-pub(super) fn upload_environment(queue: &wgpu::Queue, texture: &wgpu::Texture, mip: u32, image: &crate::ibl::EnvImage) {
+pub(super) fn upload_environment(queue: &wgpu::Queue, texture: &wgpu::Texture, mip: u32, image: &craft_pbr::EnvImage) {
+    let width = image.width();
     let mut row = 0;
     let mut pixels = Vec::new();
-    for rows in image.data.chunks((image.width * ROWS_PER_UPLOAD) as usize) {
+    for rows in image.pixels().chunks((width * ROWS_PER_UPLOAD) as usize) {
         pixels.clear();
         pixels.extend(rows.iter().flat_map(|rgb| [rgb[0], rgb[1], rgb[2], 1.0].map(half)));
-        let height = rows.len() as u32 / image.width;
-        upload(queue, texture, mip, row, [image.width, height], &pixels);
+        let height = rows.len() as u32 / width;
+        upload(queue, texture, mip, row, [width, height], &pixels);
         row += height;
     }
 }

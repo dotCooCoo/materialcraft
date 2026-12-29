@@ -1,4 +1,5 @@
-//! The app's background threads that may use the graphics device. The app joins them before it exits.
+//! The app's background threads that may use the graphics device. The app waits for them for a limited time when it
+//! exits.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -6,10 +7,22 @@ use std::thread::{Builder, JoinHandle};
 use std::time::{Duration, Instant};
 
 /// How long leaving the app waits for running workers. A graphics driver call that hangs must not keep the app open.
-pub(crate) const EXIT_WAIT: Duration = Duration::from_secs(3);
+const EXIT_WAIT: Duration = Duration::from_secs(3);
+
+/// Cancels the work of `app` that uses the graphics device and waits up to [`EXIT_WAIT`] for its threads to end. A
+/// thread that takes longer keeps running.
+pub(crate) fn finish_graphics_work(app: &mut crate::MaterialCraftApp) {
+    let start = Instant::now();
+    app.cooker.stop();
+    app.view3d.cancel_frame();
+    app.workers.finish();
+    if !materialcraft_engine::nodes::atomic::READBACKS.wait(EXIT_WAIT.saturating_sub(start.elapsed())) {
+        log::warn!("a graphics device read is still running at exit");
+    }
+}
 
 /// Running worker threads. Dropping it waits for them as [`WorkerThreads::finish`] does, so a graphics driver is not
-/// unloaded under a worker that still uses it.
+/// unloaded under a worker that still uses it, unless the worker outlasts [`EXIT_WAIT`].
 #[derive(Default)]
 pub(crate) struct WorkerThreads {
     running: Mutex<Vec<JoinHandle<()>>>,

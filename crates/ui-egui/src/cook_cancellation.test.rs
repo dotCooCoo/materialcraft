@@ -32,34 +32,44 @@ fn packed_height(app: &mut MaterialCraftApp) -> materialcraft_engine::Result<mat
     Ok(materialcraft_engine::MaterialSource { graph: app.session.graph, node, port: "output".into() })
 }
 
-/// A cook that still runs when the process ends can call a graphics driver that is being unloaded. Both ways out cancel
-/// it and wait for its thread: `on_exit`, after which macOS ends the process, and dropping the app.
-#[test]
-fn leaving_cancels_the_cook_and_waits_for_its_thread() {
-    let leave: [fn(MaterialCraftApp); 2] = [
-        |mut app| {
-            eframe::App::on_exit(&mut app);
-
-            // Dropping the app would wait too
-            std::mem::forget(app);
-        },
-        drop,
-    ];
-    for leave in leave {
-        let (app, _tx, canceled) = waiting();
-        let ended = Arc::new(AtomicBool::new(false));
-        let flag = ended.clone();
-        let cook = move || {
-            while !canceled.load(Ordering::Relaxed) {
-                std::thread::yield_now();
+/// Whether a cook that runs until it is canceled has ended once `leave` returns.
+fn cook_ends_with(leave: impl FnOnce(MaterialCraftApp)) -> bool {
+    let (app, _tx, canceled) = waiting();
+    let ended = Arc::new(AtomicBool::new(false));
+    let flag = ended.clone();
+    let (release, released) = mpsc::channel::<()>();
+    let cook = move || {
+        while !canceled.load(Ordering::Relaxed) {
+            if released.try_recv() == Err(TryRecvError::Disconnected) {
+                return;
             }
-            flag.store(true, Ordering::Relaxed);
-        };
-        app.workers.spawn("cook", cook).unwrap();
+            std::thread::yield_now();
+        }
+        flag.store(true, Ordering::Relaxed);
+    };
+    app.workers.spawn("cook", cook).unwrap();
 
-        leave(app);
-        assert!(ended.load(Ordering::Relaxed));
-    }
+    leave(app);
+    let ended = ended.load(Ordering::Relaxed);
+    drop(release);
+    ended
+}
+
+/// A cook that still runs when the process ends can call a graphics driver that is being unloaded. macOS ends the
+/// process after `on_exit` without dropping the app.
+#[test]
+fn on_exit_cancels_the_cook_and_waits_for_its_thread() {
+    assert!(cook_ends_with(|mut app| {
+        eframe::App::on_exit(&mut app);
+
+        // Dropping the app would wait too
+        std::mem::forget(app);
+    }));
+}
+
+#[test]
+fn dropping_the_app_cancels_the_cook_and_waits_for_its_thread() {
+    assert!(cook_ends_with(drop));
 }
 
 #[test]

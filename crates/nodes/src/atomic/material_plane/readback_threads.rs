@@ -1,8 +1,8 @@
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
-/// The threads that read device results back for a view. An app waits for them before it exits, so a graphics driver is
-/// not unloaded under a read that still uses it.
+/// The threads that read results or memory use from the graphics device. An app waits for them before it exits, so a
+/// graphics driver is not unloaded under a read that still uses it.
 pub static READBACKS: ReadbackThreads = ReadbackThreads::new();
 
 /// Counts running readback threads.
@@ -20,7 +20,7 @@ impl ReadbackThreads {
     }
 
     /// Runs `work` on a new thread called `name` that [`ReadbackThreads::wait`] waits for.
-    pub fn spawn(&'static self, name: &str, work: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
+    pub fn spawn(&'static self, name: &'static str, work: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
         *self.running.lock().unwrap_or_else(PoisonError::into_inner) += 1;
         let running = Running(self);
         std::thread::Builder::new()

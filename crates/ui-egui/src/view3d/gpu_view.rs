@@ -72,6 +72,8 @@ fn deadline_reached(retry: Option<(u64, Instant)>, key: u64, ctx: &egui::Context
 }
 
 impl GpuView {
+    /// A view that draws on the device of `display` and runs its jobs on `workers`; `None` when the device cannot draw
+    /// the viewport.
     pub fn new(display: &RenderState, workers: &Arc<WorkerThreads>) -> Option<Self> {
         GpuViewport::available(&display.device, &display.adapter).then(|| {
             let health = materialcraft_render::DeviceHealth::new();

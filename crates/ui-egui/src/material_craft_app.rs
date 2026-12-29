@@ -1024,18 +1024,9 @@ impl eframe::App for MaterialCraftApp {
     /// The one exit path macOS has: its quit ends the process before `run_native` returns.
     fn on_exit(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
-        self.recover_display_loss();
-        #[cfg(not(target_arch = "wasm32"))]
         {
-            use crate::worker_threads::EXIT_WAIT;
-
-            let start = std::time::Instant::now();
-            self.cooker.stop();
-            self.view3d.cancel_frame();
-            self.workers.finish();
-            if !materialcraft_engine::nodes::atomic::READBACKS.wait(EXIT_WAIT.saturating_sub(start.elapsed())) {
-                log::warn!("a graphics device readback is still running at exit");
-            }
+            self.recover_display_loss();
+            crate::worker_threads::finish_graphics_work(self);
         }
 
         if let Some(at_exit) = self.at_exit.take() {

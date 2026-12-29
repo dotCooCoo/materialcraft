@@ -84,7 +84,7 @@ mod tests {
     /// numbering the refit relies on; another triangle count gets no tree
     #[test]
     fn refit_of_the_unmoved_mesh_is_the_built_tree() {
-        let mesh = primitives::material_ball();
+        let mesh = primitives::material_ball().unwrap();
         let mut fewer = mesh.clone();
         fewer.indices.truncate(fewer.indices.len() - 3);
         let built = Bvh::new(&mesh);

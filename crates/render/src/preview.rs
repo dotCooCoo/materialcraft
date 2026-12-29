@@ -20,7 +20,7 @@ use craft_texture::{Image, linear_to_srgb};
 use materialcraft_geom::camera::RayCaster;
 use materialcraft_geom::glam::{Vec2, Vec3};
 use materialcraft_geom::view::{Background, ColorSpace, DiagnosticMode, MeshInfo, Shader, View3d, ViewChannels};
-use materialcraft_geom::{Bvh, Mesh, OrbitCamera};
+use materialcraft_geom::{Bvh, Mesh, OrbitCamera, compute_tangents};
 use rayon::prelude::*;
 
 use crate::ibl::{self, EnvImage};
@@ -122,7 +122,7 @@ impl Scene {
             Arc::make_mut(&mut mesh).compute_normals();
         }
         if mesh.tangents.len() != mesh.positions.len() {
-            Arc::make_mut(&mut mesh).compute_tangents();
+            compute_tangents(Arc::make_mut(&mut mesh));
         }
 
         let bvh = tree(&mesh);
@@ -500,11 +500,12 @@ pub fn camera(scene: &Scene, s: &Settings) -> OrbitCamera {
         fov: if s.fov.is_finite() { s.fov.clamp(5.0, 150.0) } else { 35.0 },
         scene_radius: scene.radius,
         ortho: s.ortho,
+        ..OrbitCamera::default()
     }
 }
 
 /// `s.target` after panning the view by (dx, dy) viewport heights: the scene follows the pointer.
-/// Unbounded; non-finite parts become 0.
+/// A pan that leaves no finite view does not move it; non-finite parts become 0.
 pub fn pan(scene: &Scene, s: &Settings, dx: f32, dy: f32) -> [f32; 3] {
     let mut cam = camera(scene, s);
     cam.pan(dx, dy);
@@ -1239,7 +1240,7 @@ pub fn render_cancellable(scene: &Scene, maps: &Maps, light: &Lighting, s: &Sett
     let (w, h) = (w.clamp(1, 4096), h.clamp(1, 4096));
     let cam = camera(scene, s);
     let aspect = w as f32 / h as f32;
-    let rays = cam.rays(aspect);
+    let rays = RayCaster::new(&cam, aspect);
     let env_turn = (-s.env_rotation).to_radians().sin_cos();
     let samples = s.supersample.clamp(1, MAX_SUPERSAMPLE);
     let side = (samples as f32).sqrt().round() as u32;

@@ -477,7 +477,7 @@ mod tests {
     /// triangle by brute force over the mesh.
     #[test]
     fn matches_brute_force() {
-        for m in [primitives::material_ball(), primitives::sphere(1.0, 64, 32).subdivided().subdivided()] {
+        for m in [primitives::material_ball().unwrap(), primitives::sphere(1.0, 64, 32).subdivided().subdivided()] {
             let bvh = Bvh::new(&m);
             let brute_tris: Vec<[Vec3; 3]> = (0..m.triangle_count()).map(|t| m.tri(t).unwrap().map(|i| m.positions[i])).collect();
             for i in 0..200 {
@@ -605,7 +605,7 @@ mod tests {
 
     #[test]
     fn parallel_build_gives_the_serial_tree() {
-        let m = primitives::material_ball();
+        let m = primitives::material_ball().unwrap();
         let (nodes, order) = serial_reference(&m);
 
         assert!(nodes.len() > 1000);

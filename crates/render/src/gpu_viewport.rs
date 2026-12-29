@@ -1113,7 +1113,7 @@ mod tests {
             layer.materials[0] = name.into();
             layer.positions.iter_mut().for_each(|point| point.y = height);
             layer.indices.reverse();
-            mesh.append(&layer);
+            mesh.append(&layer).unwrap();
         }
 
         let mut view = View3d { pitch: 60.0, env_enabled: false, ..Default::default() };
@@ -1162,7 +1162,7 @@ mod tests {
             layer.materials[0] = name.into();
             layer.positions.iter_mut().for_each(|point| point.y = height);
             layer.indices.reverse();
-            mesh.append(&layer);
+            mesh.append(&layer).unwrap();
             let mut material = SceneMaterial { parts: vec![name.into()], shader: Shader::Unlit, ..Default::default() };
             material.material.insert("geometryOpacity".into(), MaterialValue::Number(opacity));
             view.materials.push(material);

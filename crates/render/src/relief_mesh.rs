@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 use craft_texture::Image;
 use materialcraft_geom::bvh::BvhLayout;
 use materialcraft_geom::glam::Vec3;
-use materialcraft_geom::{Bvh, Mesh};
+use materialcraft_geom::{Bvh, Mesh, subdivided_into};
 use rayon::prelude::*;
 
 use crate::{Displacement, MAX_RELIEF_TRIANGLES, RELIEF_HEIGHT_SIDE};
@@ -56,7 +56,7 @@ impl ReliefMesh {
         }
 
         if factor > 1 {
-            mesh = mesh.subdivided_into(factor);
+            mesh = subdivided_into(&mesh, factor);
         }
 
         // Quantize coincident seams to the same 0.1 mm spot
@@ -271,7 +271,7 @@ mod tests {
         }
         let factor = subdivision_factor(base, displacement.max_triangles);
         if factor > 1 {
-            mesh = mesh.subdivided_into(factor);
+            mesh = subdivided_into(&mesh, factor);
         }
 
         let height = height.resize(height.width().min(512), height.height().min(512), true);

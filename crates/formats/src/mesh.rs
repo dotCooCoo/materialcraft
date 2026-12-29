@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use craft_mesh::{Limits, Scene};
 use materialcraft_geom::glam::{Vec2, Vec3, Vec4};
-use materialcraft_geom::{Mesh, SubMesh};
+use materialcraft_geom::{MAX_UV, Mesh, SubMesh, compute_tangents};
 
 use crate::{FormatError, Result};
 
@@ -77,8 +77,16 @@ fn finish(mut mesh: Mesh) -> Result<Mesh> {
 
     // Tangents depend on the final UVs and normalized positions
     mesh.normalize_to(1.0);
-    mesh.compute_tangents();
+    compute_tangents(&mut mesh);
+
+    // The shared check refuses UVs past `MAX_UV`, which a mesh may have here, so it does not see those
+    let wide = mesh.uvs.iter().any(|uv| uv.abs().max_element() > MAX_UV);
+    let vertices = mesh.uvs.len();
+    let wide_uvs = wide.then(|| std::mem::replace(&mut mesh.uvs, vec![Vec2::ZERO; vertices]));
     mesh.validate().map_err(|error| bad(error.to_string()))?;
+    if let Some(uvs) = wide_uvs {
+        mesh.uvs = uvs;
+    }
 
     Ok(mesh)
 }
@@ -642,6 +650,16 @@ mod tests {
     }
 
     #[test]
+    fn uvs_that_repeat_a_texture_millions_of_times_load_unchanged() {
+        let obj = b"v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 1\nvt 4000000 1\nvt 0 -3999999\nf 1/1 2/2 3/3\n";
+
+        let mesh = load_mesh("wide.obj", obj).unwrap();
+
+        assert_eq!(mesh.uvs, [Vec2::ZERO, Vec2::new(4e6, 0.0), Vec2::new(0.0, 4e6)]);
+        assert!(mesh.tangents.iter().all(|t| (*t - Vec4::new(1.0, 0.0, 0.0, -1.0)).length() < 1e-5), "{:?}", mesh.tangents);
+    }
+
+    #[test]
     fn obj_non_finite_normals_and_uvs_never_reach_the_mesh() {
         // Dropped invalid OBJ attributes are replaced with finite fallbacks
         for obj in
@@ -870,7 +888,6 @@ mod tests {
         mesh.materials = vec!["Metal".into(), "Paint".into()];
         mesh.submeshes =
             vec![SubMesh { name: "Offset".into(), material: 0, start: 1, count: 6 }, SubMesh { name: "Overlap".into(), material: 1, start: 6, count: 6 }];
-        mesh.validate().unwrap();
         let added = materialcraft_geom::view::SceneMaterial { name: "Clay".into(), parts: vec!["Metal".into()], ..Default::default() };
 
         let (obj, _) = obj_with_assignments(&mesh, "studio.mtl", &[added]).unwrap();

@@ -1663,6 +1663,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-mesh-ops"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=3042ad57885215dfc11953de97a355b6fe771598#3042ad57885215dfc11953de97a355b6fe771598"
+dependencies = [
+ "glam 0.30.10",
+ "mikktspace",
+ "rayon",
+ "serde",
+ "smallvec",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "craft-metadata"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=3042ad57885215dfc11953de97a355b6fe771598#3042ad57885215dfc11953de97a355b6fe771598"
@@ -4561,12 +4574,11 @@ dependencies = [
 name = "materialcraft-geom"
 version = "0.5.1"
 dependencies = [
+ "craft-mesh-ops",
  "glam 0.30.10",
- "mikktspace",
  "rayon",
  "serde",
  "serde_json",
- "thiserror 2.0.21",
 ]
 
 [[package]]

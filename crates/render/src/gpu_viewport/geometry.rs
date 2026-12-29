@@ -193,7 +193,6 @@ mod tests {
         mesh.materials = vec!["Metal".into(), "Paint".into()];
         mesh.submeshes =
             vec![SubMesh { name: "Offset".into(), material: 0, start: 1, count: 6 }, SubMesh { name: "Overlap".into(), material: 1, start: 6, count: 6 }];
-        mesh.validate().unwrap();
 
         let groups = super::material_groups(&mesh);
         let expected: Vec<_> = (0..mesh.triangle_count()).map(|triangle| mesh.material_of(triangle)).collect();

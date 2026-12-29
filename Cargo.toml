@@ -93,7 +93,6 @@ rfd = "0.17"
 rustix = { version = "1", default-features = false, features = ["std", "fs", "process"] }
 # Independent ZIP interoperability fixtures only.
 zip = { version = "=9.8.2", default-features = false, features = ["deflate-flate2"] }
-mikktspace = { version = "0.3", default-features = false, features = ["glam"] }
 rmcp = { version = "3.5", default-features = false, features = ["server", "macros", "transport-io"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "sync", "net", "io-util", "time"] }
 schemars = "1"
@@ -156,6 +155,8 @@ craft-png = { version = "0.1.0", git = "https://github.com/storytold/craft-libs"
 craft-fonts-build = { git = "https://github.com/storytold/craft-libs", rev = "3042ad57885215dfc11953de97a355b6fe771598" }
 # Float image planes and texture sampling for node cooking: storytold/craft-libs, MIT OR Apache-2.0
 craft-texture = { git = "https://github.com/storytold/craft-libs", rev = "3042ad57885215dfc11953de97a355b6fe771598", features = ["parallel"] }
+# The triangle mesh, its normals and tangents, and the orbit camera: storytold/craft-libs, MIT OR Apache-2.0
+craft-mesh-ops = { git = "https://github.com/storytold/craft-libs", rev = "3042ad57885215dfc11953de97a355b6fe771598" }
 
 # egui 0.37 and winit: the suite's forks (storytold/egui, storytold/winit), as craft-libs pins them.
 [patch.crates-io]

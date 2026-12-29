@@ -1233,7 +1233,7 @@ mod tests {
                 assert_eq!(allocations.len(), initial_count + 2, "only the current lighting mip chain and panorama should remain");
             }
 
-            eprintln!("{id}: panorama {} bytes, source texture allocations {allocations:?}", photo.pixels().len() * size_of::<[f32; 3]>());
+            eprintln!("{id}: panorama {} bytes, source texture allocations {allocations:?}", size_of_val(photo.pixels()));
             drop(light);
             assert!(owner.upgrade().is_none(), "the GPU cache retained the CPU lighting");
         }

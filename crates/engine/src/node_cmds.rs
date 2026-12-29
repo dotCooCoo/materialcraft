@@ -651,6 +651,8 @@ fn set_param(session: &mut Session, parameters: &J) -> Result<J> {
         value
     };
 
+    // Checked first because the clamps below would turn an infinite number into a limit
+    crate::graph_validation::value(&value).map_err(|error| bad("graph.node.param", error))?;
     if node.def == "input_value"
         && parameter == "default"
         && let Some(widget) = node.port_metadata.as_ref().and_then(|m| m.widget.as_ref())
@@ -676,7 +678,6 @@ fn set_param(session: &mut Session, parameters: &J) -> Result<J> {
         return Err(bad("graph.node.param", "disconnect the input to expose a curve"));
     }
 
-    crate::graph_validation::value(&value).map_err(|error| bad("graph.node.param", error))?;
     if node.def == "input_value"
         && parameter == "default"
         && let Some(kind) = ValueType::of(&value)

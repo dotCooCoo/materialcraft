@@ -29,20 +29,35 @@ pub(crate) fn specs() -> Vec<CommandSpec> {
     ]
 }
 
-fn rect_of(parameters: &J) -> Option<[f32; 4]> {
-    let values = parameters.get("rect")?.as_array()?;
-    let [x, y, width, height] = values.as_slice() else { return None };
+fn rect_of(command: &str, parameters: &J) -> Result<Option<[f32; 4]>> {
+    parameters
+        .get("rect")
+        .filter(|rect| !rect.is_null())
+        .map(|rect| parse_rect(rect).ok_or_else(|| bad(command, "`rect` takes four finite numbers [x, y, w, h]")))
+        .transpose()
+}
+
+fn parse_rect(rect: &J) -> Option<[f32; 4]> {
+    let [x, y, width, height] = rect.as_array()?.as_slice() else { return None };
     let [x, y, width, height] = [x.as_f64()? as f32, y.as_f64()? as f32, width.as_f64()? as f32, height.as_f64()? as f32];
+    if !(width.is_finite() && height.is_finite()) {
+        return None;
+    }
+
     let (width, height) = (width.max(10.0), height.max(10.0));
     ((x + width).is_finite() && (y + height).is_finite()).then_some([x, y, width, height])
 }
 
 fn color_of(command: &str, parameters: &J) -> Result<Option<[f32; 4]>> {
-    parameters
-        .get("color")
-        .filter(|color| !color.is_null())
-        .map(|color| materialcraft_core::parse_color(color).ok_or_else(|| bad(command, "invalid `color`")))
-        .transpose()
+    parameters.get("color").filter(|color| !color.is_null()).map(|color| parse_color(color).ok_or_else(|| bad(command, "invalid `color`"))).transpose()
+}
+
+fn parse_color(color: &J) -> Option<[f32; 4]> {
+    if color.as_array().is_some_and(|components| components.len() > 4) {
+        return None;
+    }
+
+    materialcraft_core::parse_color(color).filter(|color| crate::graph_validation::storable_color(*color))
 }
 
 /// The colour of a new frame without one given: a light, translucent colour whose hue follows the frame's id, so
@@ -70,7 +85,7 @@ fn frame_color(id: u64) -> [f32; 4] {
 
 fn frame_add(session: &mut Session, parameters: &J) -> Result<J> {
     let target = crate::AnnotationTarget::resolve(session, parameters)?;
-    let rect = match rect_of(parameters) {
+    let rect = match rect_of("graph.frame.add", parameters)? {
         Some(rect) => rect,
         None => nodes_rect(session, &session.selection)
             .map(|rect| [rect[0] - 24.0, rect[1] - 44.0, rect[2] + 48.0, rect[3] + 68.0])
@@ -97,6 +112,7 @@ fn frame_add(session: &mut Session, parameters: &J) -> Result<J> {
 
 fn frame_edit(session: &mut Session, parameters: &J) -> Result<J> {
     let id = u64p(parameters, "id").ok_or_else(|| bad("graph.frame.edit", "`id` is required"))?;
+    let rect = rect_of("graph.frame.edit", parameters)?;
     let color = color_of("graph.frame.edit", parameters)?;
 
     crate::AnnotationTarget::edit(session, parameters, id, "Edit frame", |items| {
@@ -110,7 +126,7 @@ fn frame_edit(session: &mut Session, parameters: &J) -> Result<J> {
         if let Some(text) = strp(parameters, "description") {
             frame.description = text.into();
         }
-        if let Some(rect) = rect_of(parameters) {
+        if let Some(rect) = rect {
             frame.rect = rect;
         }
         if let Some(color) = color {

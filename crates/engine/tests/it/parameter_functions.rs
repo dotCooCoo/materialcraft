@@ -37,6 +37,42 @@ fn choice_function_constants_must_fit_in_a_signed_integer() {
     let parameters = json!({"target": created["target"], "edit": {"action": "value", "id": output, "value": Value::Enum(beyond_limit)}});
     assert!(execute(&mut session, "graph.function.edit", &parameters).is_err());
     assert_eq!(session.pkg, original);
+
+    // A package built without commands is refused when it is written
+    let node = session.graph_mut().unwrap().node_mut(owner).unwrap();
+    node.functions.insert("mode".into(), FunctionGraph::constant(Value::Enum(beyond_limit)));
+    let error = formats::sbs::write_sbs(&session.pkg).unwrap_err();
+    assert!(error.to_string().contains("choice constant"), "{error}");
+
+    let clip = json!({"nodes": [session.graph().unwrap().node(owner).unwrap()], "connections": []});
+    let error = execute(&mut session, "edit.paste", &json!({"clip": clip})).unwrap_err();
+    assert!(error.to_string().contains("choice constant"), "{error}");
+}
+
+/// JSON numbers too large for an `f32` deserialize as infinity in every command that takes a function.
+#[test]
+fn function_constants_must_be_finite() {
+    let mut session = new_session();
+    let owner = node(&mut session, "blur");
+    let created = command(&mut session, "graph.node.function", json!({"id": owner, "param": "intensity", "mode": "constant", "value": 7.0}));
+    let function = &session.graph().unwrap().node(owner).unwrap().functions["intensity"];
+    let output = function.output.unwrap();
+    let mut infinite = json!(function);
+    infinite["nodes"][0]["value"] = json!({"t": "float", "v": 1e300});
+    let mut annotated = json!(function);
+    annotated["annotations"] = json!({"pins": [{"id": 1, "name": "Far", "pos": [1e300, 0.0]}]});
+    let original = session.pkg.clone();
+
+    for (name, parameters) in [
+        ("graph.function.set", json!({"target": created["target"], "function": annotated})),
+        ("graph.node.function", json!({"id": owner, "param": "intensity", "function": infinite})),
+        ("graph.function.set", json!({"target": created["target"], "function": infinite})),
+        ("graph.function.edit", json!({"target": created["target"], "edit": {"action": "value", "id": output, "value": {"t": "float", "v": 1e300}}})),
+    ] {
+        let error = execute(&mut session, name, &parameters).unwrap_err();
+        assert!(error.to_string().contains("finite"), "{name}: {error}");
+        assert_eq!(session.pkg, original, "{name}");
+    }
 }
 
 #[test]

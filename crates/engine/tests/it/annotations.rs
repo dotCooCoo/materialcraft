@@ -91,10 +91,39 @@ fn invalid_frame_colors_leave_the_graph_unchanged() {
     for (command, parameters) in [
         ("graph.frame.add", json!({"color": [1, 0, 0, null]})),
         ("graph.frame.edit", json!({"id": id, "title": "Changed", "rect": [8, 16, 64, 64], "color": [1, 0, 0, null]})),
+        ("graph.frame.edit", json!({"id": id, "color": [1, 0, 0, 1, 1]})),
+        // Finite as a linear color, infinite once encoded for the file
+        ("graph.frame.edit", json!({"id": id, "color": [-3e38, 0, 0, 1]})),
     ] {
         let error = execute(&mut session, command, &parameters).unwrap_err();
         assert!(error.to_string().contains("color"), "{error}");
         assert_eq!(session.pkg, original);
+    }
+}
+
+/// Commands refuse infinite frame colors, so an import must not make one.
+#[test]
+fn a_huge_stored_frame_color_stays_finite_when_it_is_read() {
+    let xml = br#"<package><content><function><identifier v="Tinted"/><paramValue><dynamicValue><paramNodes/><GUIObjects>
+        <GUIObject><type v="COMMENT"/><GUILayout><gpos v="0 0 -100"/><size v="64 64"/></GUILayout><GUIName v=""/><uid v="1"/>
+        <frameColor v="1e20 0 0 1"/><isFrameVisible v="1"/></GUIObject></GUIObjects></dynamicValue></paramValue></function></content></package>"#;
+    let package = read_sbs(xml, "tinted.sbs", &|_| None).unwrap().pkg;
+    let color = package.graphs[0].frames[0].color;
+    assert!(color.iter().all(|channel| channel.is_finite()), "{color:?}");
+}
+
+#[test]
+fn invalid_frame_rects_leave_the_graph_unchanged() {
+    let mut session = new_session();
+    let id = execute(&mut session, "graph.frame.add", &json!({"rect": null})).unwrap()["id"].as_u64().unwrap();
+    let original = session.pkg.clone();
+
+    for rect in [json!([0, 0, 64]), json!([0, 0, "64", 64]), json!([0, 0, 1e300, 64]), json!([0, 0, -1e300, 64])] {
+        for (command, parameters) in [("graph.frame.add", json!({"rect": rect})), ("graph.frame.edit", json!({"id": id, "title": "Changed", "rect": rect}))] {
+            let error = execute(&mut session, command, &parameters).unwrap_err();
+            assert!(error.to_string().contains("rect"), "{error}");
+            assert_eq!(session.pkg, original, "{command} {rect}");
+        }
     }
 }
 

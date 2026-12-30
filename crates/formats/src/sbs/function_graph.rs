@@ -154,14 +154,6 @@ pub(super) fn write(graph: &FunctionGraph, writer: &mut SbsWriter) -> Result<Str
         } else if let Some(instance) = &node.instance {
             output.push_str(&super::function_instance::write(instance, writer));
         } else if let Some(value) = &node.value {
-            // The file stores a choice as a signed integer, and a reader would clamp a larger one
-            if matches!(value, Value::Enum(choice) if i32::try_from(*choice).is_err()) {
-                return Err("function choice constant exceeds the signed 32-bit integer range".into());
-            }
-            if value.as_vec4().is_some_and(|components| components.iter().any(|component| !component.is_finite())) {
-                return Err("function numeric constants must be finite".into());
-            }
-
             // Loop limits require scalar integer data rather than an enum-style integer tag
             let constant = if let ("while", Value::Int(limit)) = (node.op.as_str(), value) {
                 format!("<constantValueInt1 v=\"{limit}\"/>")

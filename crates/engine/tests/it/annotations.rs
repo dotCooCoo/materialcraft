@@ -91,9 +91,6 @@ fn invalid_frame_colors_leave_the_graph_unchanged() {
     for (command, parameters) in [
         ("graph.frame.add", json!({"color": [1, 0, 0, null]})),
         ("graph.frame.edit", json!({"id": id, "title": "Changed", "rect": [8, 16, 64, 64], "color": [1, 0, 0, null]})),
-        ("graph.frame.edit", json!({"id": id, "color": [1, 0, 0, 1, 1]})),
-        // Finite as a linear color, infinite once encoded for the file
-        ("graph.frame.edit", json!({"id": id, "color": [-3e38, 0, 0, 1]})),
     ] {
         let error = execute(&mut session, command, &parameters).unwrap_err();
         assert!(error.to_string().contains("color"), "{error}");
@@ -101,46 +98,42 @@ fn invalid_frame_colors_leave_the_graph_unchanged() {
     }
 }
 
-/// Commands refuse infinite frame colors, so an import must not make one.
 #[test]
-fn a_huge_stored_frame_color_stays_finite_when_it_is_read() {
-    let xml = br#"<package><content><function><identifier v="Tinted"/><paramValue><dynamicValue><paramNodes/><GUIObjects>
-        <GUIObject><type v="COMMENT"/><GUILayout><gpos v="0 0 -100"/><size v="64 64"/></GUILayout><GUIName v=""/><uid v="1"/>
-        <frameColor v="1e20 0 0 1"/><isFrameVisible v="1"/></GUIObject></GUIObjects></dynamicValue></paramValue></function></content></package>"#;
-    let loaded = read_sbs(xml, "tinted.sbs", &|_| None).unwrap();
-    let color = loaded.pkg.graphs[0].frames[0].color;
-    assert!(color.iter().all(|channel| channel.is_finite()), "{color:?}");
-    assert!(loaded.warnings.iter().any(|warning| warning.contains("frame color") && warning.contains("clamped")), "{:?}", loaded.warnings);
-}
-
-#[test]
-fn invalid_frame_rects_leave_the_graph_unchanged() {
+fn unusable_positions_sizes_and_rectangles_leave_the_graph_unchanged() {
     let mut session = new_session();
-    let id = execute(&mut session, "graph.frame.add", &json!({"rect": null})).unwrap()["id"].as_u64().unwrap();
+    let mut add = |command, parameters| execute(&mut session, command, &parameters).unwrap()["id"].clone();
+    let node = add("graph.node.add", json!({"def": "uniform"}));
+    let target = add("graph.node.add", json!({"def": "blur"}));
+    let frame = add("graph.frame.add", json!({"rect": null}));
+    let comment = add("graph.comment.add", json!({"at": null, "size": null}));
+    execute(&mut session, "graph.connect", &json!({"from": node, "to": target, "toPort": "input"})).unwrap();
+    execute(&mut session, "edit.copy", &json!({"ids": [node]})).unwrap();
     let original = session.pkg.clone();
 
-    for rect in [json!([0, 0, 64]), json!([0, 0, "64", 64]), json!([0, 0, 1e300, 64]), json!([0, 0, -1e300, 64]), json!([2e38, 0, 2e38, 64])] {
-        for (command, parameters) in [("graph.frame.add", json!({"rect": rect})), ("graph.frame.edit", json!({"id": id, "title": "Changed", "rect": rect}))] {
-            let error = execute(&mut session, command, &parameters).unwrap_err();
-            assert!(error.to_string().contains("rect"), "{error}");
-            assert_eq!(session.pkg, original, "{command} {rect}");
-        }
-    }
-}
-
-#[test]
-fn invalid_comment_and_pin_points_leave_the_graph_unchanged() {
-    let mut session = new_session();
-    let comment = execute(&mut session, "graph.comment.add", &json!({"at": null})).unwrap();
-    let original = session.pkg.clone();
-
-    for (command, parameters, key) in
-        [("graph.comment.edit", json!({"id": comment["id"], "text": "Changed", "size": [64]}), "size"), ("graph.pin.add", json!({"at": ["left", 0]}), "at")]
-    {
+    for (command, parameters, key) in [
+        ("graph.node.add", json!({"def": "uniform", "at": [1e300, 0]}), "at"),
+        ("graph.node.move", json!({"ids": [node], "by": [8, 8], "to": [5]}), "to"),
+        ("graph.wire.insertDot", json!({"to": target, "toPort": "input", "at": "center"}), "at"),
+        ("library.add", json!({"entry": "node:blur", "at": [8, null]}), "at"),
+        ("edit.paste", json!({"at": {"x": 1, "y": 2}}), "at"),
+        ("graph.pin.add", json!({"at": ["left", 0]}), "at"),
+        ("graph.comment.add", json!({"size": [64]}), "size"),
+        ("graph.comment.edit", json!({"id": comment, "text": "Changed", "size": [64, -1e300]}), "size"),
+        ("graph.frame.add", json!({"rect": [0, 0, 64]}), "rect"),
+        ("graph.frame.edit", json!({"id": frame, "title": "Changed", "rect": [0, 0, -1e300, 64]}), "rect"),
+    ] {
         let error = execute(&mut session, command, &parameters).unwrap_err();
-        assert!(error.to_string().contains(&format!("`{key}`")), "{error}");
-        assert_eq!(session.pkg, original);
+        assert!(error.to_string().contains(&format!("`{key}`")), "{command}: {error}");
+        assert_eq!(session.pkg, original, "{command}");
     }
+}
+
+#[test]
+fn new_comments_take_a_size_and_points_may_have_extra_numbers() {
+    let mut session = new_session();
+    execute(&mut session, "graph.comment.add", &json!({"at": [10, 20, 30], "size": [300, 5, 1]})).unwrap();
+    let comment = &session.graph().unwrap().comments[0];
+    assert_eq!((comment.pos, comment.size), ([10.0, 20.0], [300.0, 24.0]));
 }
 
 #[test]

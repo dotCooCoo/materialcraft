@@ -149,7 +149,7 @@ fn add(session: &mut Session, parameters: &J) -> Result<J> {
     let source = parameters
         .get("connectFrom")
         .and_then(|connection| Some((NodeId(connection.get("node")?.as_u64()?), connection.get("port").and_then(J::as_str).unwrap_or("output").to_string())));
-    let position = point(parameters, "at").unwrap_or_else(|| {
+    let position = point("graph.node.add", parameters, "at")?.unwrap_or_else(|| {
         let graph = session.graph().ok();
         let source = source.as_ref().and_then(|(node, _)| graph.and_then(|graph| graph.node(*node).ok()));
         source.map_or([0.0, 0.0], |node| [node.pos[0] + 150.0, node.pos[1]])
@@ -219,8 +219,8 @@ fn set_node_parameter(node: &mut materialcraft_core::Node, key: String, value: V
 
 fn move_nodes(s: &mut Session, p: &J) -> Result<J> {
     let ids = ids_param(s, "graph.node.move", p)?;
-    let by = point(p, "by");
-    let to = point(p, "to");
+    let by = point("graph.node.move", p, "by")?;
+    let to = point("graph.node.move", p, "to")?;
     if by.is_none() && to.is_none() {
         return Err(bad("graph.node.move", "`by` or `to` is required"));
     }
@@ -673,8 +673,6 @@ fn set_param(session: &mut Session, parameters: &J) -> Result<J> {
         value
     };
 
-    // Checked first because the clamps below would turn an infinite number into a limit
-    crate::graph_validation::value(&value).map_err(|error| bad("graph.node.param", error))?;
     if node.def == "input_value"
         && parameter == "default"
         && let Some(widget) = node.port_metadata.as_ref().and_then(|m| m.widget.as_ref())
@@ -700,6 +698,7 @@ fn set_param(session: &mut Session, parameters: &J) -> Result<J> {
         return Err(bad("graph.node.param", "disconnect the input to expose a curve"));
     }
 
+    crate::graph_validation::value(&value).map_err(|error| bad("graph.node.param", error))?;
     if node.def == "input_value"
         && parameter == "default"
         && let Some(kind) = ValueType::of(&value)

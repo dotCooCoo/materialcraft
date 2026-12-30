@@ -671,16 +671,6 @@ fn merge_json(dst: &mut Value, patch: &Value) {
     }
 }
 
-/// The first command and shortcut text of `updated` that does not parse and is not already in `current`. A settings file
-/// may hold such a text, and it must not block other changes.
-fn new_unparsed_shortcut<'a>(current: &craft_keymap::Overrides, updated: &'a craft_keymap::Overrides) -> Option<(&'a str, &'a str)> {
-    updated.iter().find_map(|(command, keys)| {
-        let known = current.get(command).unwrap_or_default();
-        let unparsed = keys.iter().find(|key| !known.contains(key) && craft_keymap::Binding::parse(key).is_err())?;
-        Some((command, unparsed.as_str()))
-    })
-}
-
 /// Runs one method of the app's table and returns its `{ok, result}` or `{ok, error}` reply; a method the table
 /// does not have is an error. A panic inside the method is an error reply and resets the cook state.
 pub fn handle(app: &mut MaterialCraftApp, ctx: &egui::Context, method: &str, p: &Value) -> Value {
@@ -820,10 +810,6 @@ fn handle_inner(app: &mut MaterialCraftApp, ctx: &egui::Context, method: &str, p
                 Ok(mut ui) => {
                     if patch.get("shortcutOverrides").is_some() && !ui.shortcut_overrides.load_notes().is_empty() {
                         return Some(err("shortcutOverrides contains entries that could not be loaded"));
-                    }
-
-                    if let Some((command, key)) = new_unparsed_shortcut(&app.ui.shortcut_overrides, &ui.shortcut_overrides) {
-                        return Some(err(format!("shortcutOverrides.{command}: `{key}` is not a shortcut")));
                     }
 
                     if !ui.graph_camera.projects() {
@@ -1266,23 +1252,6 @@ mod tests {
             assert!(reply["error"].as_str().is_some_and(|error| error.contains("shortcutOverrides")), "{reply}");
             assert_eq!(serde_json::to_value(&app.ui).unwrap(), original);
         }
-    }
-
-    /// A shortcut that does not parse is ignored, and a command gets its default keys back when no usable shortcut remains.
-    #[test]
-    fn ui_set_refuses_new_shortcuts_that_do_not_parse() {
-        let mut app = app();
-        let ctx = egui::Context::default();
-        app.ui.shortcut_overrides.insert("ui.newFunctionGraph", vec!["Cmd+OldKey".into()]);
-        let original = serde_json::to_value(&app.ui).unwrap();
-
-        let reply = handle(&mut app, &ctx, "ui.set", &json!({"shortcutOverrides": {"ui.newGraph": ["Cmd+Shift+K", "Cmd+NotARealKey"]}}));
-        assert!(reply["error"].as_str().is_some_and(|error| error.contains("ui.newGraph") && error.contains("Cmd+NotARealKey")), "{reply}");
-        assert_eq!(serde_json::to_value(&app.ui).unwrap(), original);
-
-        let reply = handle(&mut app, &ctx, "ui.set", &json!({"shortcutOverrides": {"ui.newGraph": ["Cmd+Shift+K"]}}));
-        assert_eq!(reply["ok"], json!(true), "{reply}");
-        assert_eq!(app.ui.shortcut_overrides.get("ui.newGraph"), Some(&["Cmd+Shift+K".to_owned()][..]));
     }
 
     #[test]

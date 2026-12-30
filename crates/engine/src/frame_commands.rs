@@ -29,12 +29,10 @@ pub(crate) fn specs() -> Vec<CommandSpec> {
     ]
 }
 
+/// The `rect` param, or `None` when it is omitted or null; a rectangle the graph cannot hold is an error
 fn rect_of(command: &str, parameters: &J) -> Result<Option<[f32; 4]>> {
-    parameters
-        .get("rect")
-        .filter(|rect| !rect.is_null())
-        .map(|rect| parse_rect(rect).ok_or_else(|| bad(command, "`rect` takes four finite numbers [x, y, w, h]")))
-        .transpose()
+    let Some(rect) = parameters.get("rect").filter(|rect| !rect.is_null()) else { return Ok(None) };
+    parse_rect(rect).map(Some).ok_or_else(|| bad(command, "`rect` takes four finite numbers [x, y, w, h]"))
 }
 
 fn parse_rect(rect: &J) -> Option<[f32; 4]> {
@@ -44,20 +42,16 @@ fn parse_rect(rect: &J) -> Option<[f32; 4]> {
         return None;
     }
 
-    let rect = [x, y, width.max(10.0), height.max(10.0)];
-    crate::graph_validation::finite_rect(rect).then_some(rect)
+    let (width, height) = (width.max(10.0), height.max(10.0));
+    ((x + width).is_finite() && (y + height).is_finite()).then_some([x, y, width, height])
 }
 
 fn color_of(command: &str, parameters: &J) -> Result<Option<[f32; 4]>> {
-    parameters.get("color").filter(|color| !color.is_null()).map(|color| parse_color(color).ok_or_else(|| bad(command, "invalid `color`"))).transpose()
-}
-
-fn parse_color(color: &J) -> Option<[f32; 4]> {
-    if color.as_array().is_some_and(|components| components.len() > 4) {
-        return None;
-    }
-
-    materialcraft_core::parse_color(color).filter(|color| crate::graph_validation::storable_color(*color))
+    parameters
+        .get("color")
+        .filter(|color| !color.is_null())
+        .map(|color| materialcraft_core::parse_color(color).ok_or_else(|| bad(command, "invalid `color`")))
+        .transpose()
 }
 
 /// The colour of a new frame without one given: a light, translucent colour whose hue follows the frame's id, so
@@ -112,8 +106,8 @@ fn frame_add(session: &mut Session, parameters: &J) -> Result<J> {
 
 fn frame_edit(session: &mut Session, parameters: &J) -> Result<J> {
     let id = u64p(parameters, "id").ok_or_else(|| bad("graph.frame.edit", "`id` is required"))?;
-    let rect = rect_of("graph.frame.edit", parameters)?;
     let color = color_of("graph.frame.edit", parameters)?;
+    let rect = rect_of("graph.frame.edit", parameters)?;
 
     crate::AnnotationTarget::edit(session, parameters, id, "Edit frame", |items| {
         let frame = items.frames.iter_mut().find(|frame| frame.id == id).ok_or_else(|| bad("graph.frame.edit", format!("no frame {id}")))?;
@@ -156,7 +150,7 @@ fn frame_delete(session: &mut Session, parameters: &J) -> Result<J> {
 fn frame_move(session: &mut Session, parameters: &J) -> Result<J> {
     let target = crate::AnnotationTarget::resolve(session, parameters)?;
     let id = u64p(parameters, "id").ok_or_else(|| bad("graph.frame.move", "`id` is required"))?;
-    let offset = point(parameters, "by").ok_or_else(|| bad("graph.frame.move", "`by` is required"))?;
+    let offset = point("graph.frame.move", parameters, "by")?.ok_or_else(|| bad("graph.frame.move", "`by` is required"))?;
     let offset = crate::graph_grid::snap_position(offset, session.snap_grid(boolp(parameters, "snapToGrid").unwrap_or(false)));
     let items = target.items(session)?;
     let frame = items.frames.iter().find(|frame| frame.id == id).ok_or_else(|| bad("graph.frame.move", "frame does not exist"))?;

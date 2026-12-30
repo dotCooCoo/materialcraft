@@ -67,15 +67,7 @@ pub(super) fn read_canvas_items(element: XmlNode, graph: &mut Graph, warnings: &
             Some("COMMENT") if child_value(item, "isFrameVisible") == Some("1") => {
                 let channels = child_value(item, "frameColor").map(parse_floats).unwrap_or_default();
                 let color = match channels.as_slice() {
-                    &[red, green, blue, alpha, ..] => {
-                        let linear = [red, green, blue].map(srgb_to_linear);
-                        if linear.iter().any(|channel| channel.is_infinite()) {
-                            warnings.add(format!("graph `{}`: frame color exceeds the linear float range and was clamped", graph.name));
-                        }
-
-                        let [red, green, blue] = linear.map(|channel| channel.min(f32::MAX));
-                        [red, green, blue, alpha]
-                    }
+                    &[red, green, blue, alpha, ..] => [srgb_to_linear(red), srgb_to_linear(green), srgb_to_linear(blue), alpha],
                     _ => [0.2, 0.4, 0.8, 0.25],
                 };
                 let title = child_value(item, "title").unwrap_or("").to_string();

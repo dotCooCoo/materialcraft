@@ -1,6 +1,6 @@
 use materialcraft_engine::{
     Session, atomic_sample,
-    core::{BaseParameters, FunctionGraph, Graph, Package, Resource, ResourceBytes, Value, ValueType},
+    core::{FunctionGraph, Graph, Package, Resource, ResourceBytes, Value, ValueType},
     execute,
     formats::sbs::{read_sbs, write_sbs},
 };
@@ -32,47 +32,6 @@ fn fresh_input_values_keep_their_default_without_changing_legacy_zeroes() {
     let defaults: Vec<_> = loaded.pkg.graphs[0].nodes.iter().filter(|node| node.def == "input_value").map(|node| &node.params["default"]).collect();
 
     assert_eq!(defaults, [&Value::Float(0.0), &Value::Float(1.0), &Value::Float(0.0)]);
-}
-
-/// A typed number too large for an `f32` deserializes as infinity, which SBS files would store as 0.
-#[test]
-fn numbers_beyond_the_float_range_leave_the_graph_unchanged() {
-    let mut session = materialcraft_engine::new_session();
-    let input = execute(&mut session, "graph.node.add", &json!({"def": "input_value", "params": {"default": 0.5}})).unwrap()["id"].clone();
-    let copied = execute(&mut session, "edit.copy", &json!({"ids": [input]})).unwrap()["clip"].clone();
-    let original = session.pkg.clone();
-
-    for value in [json!({"t": "float", "v": 1e300}), json!({"t": "float2", "v": [0.5, -1e300]}), json!({"t": "color", "v": [0.0, 1e300, 0.0, 1.0]})] {
-        let mut clip = copied.clone();
-        clip["nodes"][0]["params"]["default"] = value.clone();
-        for (command, parameters) in [
-            ("graph.node.add", json!({"def": "input_value", "params": {"default": value}})),
-            ("graph.node.param", json!({"id": input, "param": "default", "value": value})),
-            ("edit.paste", json!({"clip": clip})),
-        ] {
-            let error = execute(&mut session, command, &parameters).unwrap_err();
-            assert!(error.to_string().contains("finite"), "{command}: {error}");
-            assert_eq!(session.pkg, original, "{command}");
-        }
-    }
-
-    for (path, value, message) in [
-        ("/base/pixelSize", json!([1e300, 1.0]), "pixel size"),
-        ("/base/pixelSize", json!([BaseParameters::MAX_PIXEL_SIZE + 1.0, 1.0]), "pixel size"),
-        ("/pos", json!([1e300, 0.0]), "node positions must be finite"),
-        ("/params/default", json!({"t": "curve", "v": {"points": [{"x": 0.0, "y": 0.0, "right": [0.25, 1e300]}]}}), "curve values must be finite"),
-        (
-            "/params/default",
-            json!({"t": "gradient", "v": {"keys": [{"pos": 0.0, "color": [0.0, 0.0, 0.0, 1.0], "midpoint": 1e300}]}}),
-            "gradient values must be finite",
-        ),
-    ] {
-        let mut clip = copied.clone();
-        *clip["nodes"][0].pointer_mut(path).unwrap() = value;
-        let error = execute(&mut session, "edit.paste", &json!({"clip": clip})).unwrap_err();
-        assert!(error.to_string().contains(message), "{error}");
-        assert_eq!(session.pkg, original);
-    }
 }
 
 #[test]

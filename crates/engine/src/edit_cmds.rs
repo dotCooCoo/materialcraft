@@ -163,15 +163,11 @@ fn insert_clip(s: &mut Session, clip: &Clip, at: Option<[f32; 2]>, offset: [f32;
 
 fn paste(s: &mut Session, p: &J) -> Result<J> {
     let clip = match p.get("clip") {
-        Some(c) => {
-            let clip = serde_json::from_value::<Clip>(c.clone()).map_err(|e| bad("edit.paste", format!("bad clip: {e}")))?;
-            crate::graph_validation::copied_numbers(&clip.nodes).map_err(|e| bad("edit.paste", format!("bad clip: {e}")))?;
-            clip
-        }
+        Some(c) => serde_json::from_value::<Clip>(c.clone()).map_err(|e| bad("edit.paste", format!("bad clip: {e}")))?,
         None => s.clipboard.clone().ok_or_else(|| bad("edit.paste", "the clipboard is empty"))?,
     };
 
-    let at = point(p, "at");
+    let at = point("edit.paste", p, "at")?;
     let keep_inputs = !crate::commands::boolp(p, "withoutLinks").unwrap_or(false) && clip.source_graph.as_deref() == Some(s.graph()?.name.as_str());
     let snap = s.snap_grid(crate::commands::boolp(p, "snapToGrid").unwrap_or(false));
 

@@ -113,11 +113,13 @@ fn unusable_positions_sizes_and_rectangles_leave_the_graph_unchanged() {
     for (command, parameters, key) in [
         ("graph.node.add", json!({"def": "uniform", "at": [1e300, 0]}), "at"),
         ("graph.node.move", json!({"ids": [node], "by": [8, 8], "to": [5]}), "to"),
+        ("graph.node.move", json!({"ids": [node], "by": "right", "to": [8, 8]}), "by"),
         ("graph.wire.insertDot", json!({"to": target, "toPort": "input", "at": "center"}), "at"),
         ("library.add", json!({"entry": "node:blur", "at": [8, null]}), "at"),
         ("edit.paste", json!({"at": {"x": 1, "y": 2}}), "at"),
         ("graph.pin.add", json!({"at": ["left", 0]}), "at"),
         ("graph.comment.add", json!({"size": [64]}), "size"),
+        ("graph.comment.edit", json!({"id": comment, "text": "Changed", "at": []}), "at"),
         ("graph.comment.edit", json!({"id": comment, "text": "Changed", "size": [64, -1e300]}), "size"),
         ("graph.frame.add", json!({"rect": [0, 0, 64]}), "rect"),
         ("graph.frame.edit", json!({"id": frame, "title": "Changed", "rect": [0, 0, -1e300, 64]}), "rect"),

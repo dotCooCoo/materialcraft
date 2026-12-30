@@ -1,4 +1,4 @@
-use crate::commands::{CommandSpec, always, bad, has_graph, optional_point, strp, u64p};
+use crate::commands::{CommandSpec, always, bad, has_graph, optional_point, snap_at, strp, u64p};
 use crate::graph_cmds::nodes_rect;
 use crate::{AnnotationSelection, Result, Session, cmd};
 use materialcraft_core::Comment;
@@ -6,8 +6,8 @@ use serde_json::{Value as J, json};
 
 pub(crate) fn specs() -> Vec<CommandSpec> {
     vec![
-        cmd!("graph.comment.add", "Add Comment", [], None, "{text?, at? [x, y]}", has_graph, comment_add),
-        cmd!("graph.comment.edit", "Edit comment", [], None, "{id, text?, at?, size?, document?, graph?, canvas?}", always, comment_edit),
+        cmd!("graph.comment.add", "Add Comment", [], None, "{text?, at? [x, y], snapToGrid?}", has_graph, comment_add),
+        cmd!("graph.comment.edit", "Edit comment", [], None, "{id, text?, at?, snapToGrid?, size?, document?, graph?, canvas?}", always, comment_edit),
         cmd!("graph.comment.delete", "Delete comment", [], None, "{id}", has_graph, comment_delete),
     ]
 }
@@ -17,6 +17,7 @@ fn comment_add(session: &mut Session, parameters: &J) -> Result<J> {
     let at = optional_point("graph.comment.add", parameters, "at")?
         .or_else(|| nodes_rect(session, &session.selection).map(|rect| [rect[0], rect[1] - 90.0]))
         .unwrap_or([0.0, -120.0]);
+    let at = snap_at(session, parameters, at);
     let text = strp(parameters, "text").unwrap_or("Comment").to_string();
 
     session.edit("Add comment", |session| {
@@ -33,7 +34,7 @@ fn comment_add(session: &mut Session, parameters: &J) -> Result<J> {
 
 fn comment_edit(session: &mut Session, parameters: &J) -> Result<J> {
     let id = u64p(parameters, "id").ok_or_else(|| bad("graph.comment.edit", "`id` is required"))?;
-    let at = optional_point("graph.comment.edit", parameters, "at")?;
+    let at = optional_point("graph.comment.edit", parameters, "at")?.map(|at| snap_at(session, parameters, at));
     let size = optional_point("graph.comment.edit", parameters, "size")?;
 
     crate::AnnotationTarget::edit(session, parameters, id, "Edit comment", |items| {

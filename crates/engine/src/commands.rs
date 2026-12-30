@@ -231,6 +231,11 @@ pub(crate) fn optional_point(command: &str, parameters: &J, key: &str) -> Result
         .ok_or_else(|| bad(command, format!("`{key}` takes two finite numbers")))
 }
 
+/// Snap only requested positions so unrelated edits preserve off-grid coordinates.
+pub(crate) fn snap_at(session: &Session, parameters: &J, at: [f32; 2]) -> [f32; 2] {
+    crate::graph_grid::snap_position(at, session.snap_grid(boolp(parameters, "snapToGrid").unwrap_or(false)))
+}
+
 /// Automation requests are separate undo steps unless the caller explicitly groups a gesture
 pub fn execute_request(session: &mut Session, id: &str, params: &J) -> Result<J> {
     let merged = params.get("merge").and_then(J::as_bool) == Some(true);

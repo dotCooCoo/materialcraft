@@ -1,14 +1,12 @@
-use std::sync::{Condvar, Mutex, PoisonError};
-use std::time::Duration;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// The threads that read results or memory use from the graphics device. An app waits for them before it exits, so a
-/// graphics driver is not unloaded under a read that still uses it.
+/// Tracks reads of results or memory use from the graphics device. An app waits for this work for a limited time before
+/// it exits to give reads time to finish before unloading the graphics driver.
 pub static READBACKS: ReadbackThreads = ReadbackThreads::new();
 
 /// Counts running readback threads.
 pub struct ReadbackThreads {
-    running: Mutex<usize>,
-    ended: Condvar,
+    running: AtomicUsize,
 }
 
 /// One running readback; dropping it reports the end.
@@ -16,12 +14,12 @@ struct Running(&'static ReadbackThreads);
 
 impl ReadbackThreads {
     const fn new() -> Self {
-        Self { running: Mutex::new(0), ended: Condvar::new() }
+        Self { running: AtomicUsize::new(0) }
     }
 
-    /// Runs `work` on a new thread called `name` that [`ReadbackThreads::wait`] waits for.
+    /// Runs `work` on a new thread called `name` that [`ReadbackThreads::idle`] counts until it ends.
     pub fn spawn(&'static self, name: &'static str, work: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
-        *self.running.lock().unwrap_or_else(PoisonError::into_inner) += 1;
+        self.running.fetch_add(1, Ordering::Relaxed);
         let running = Running(self);
         std::thread::Builder::new()
             .name(name.into())
@@ -32,18 +30,15 @@ impl ReadbackThreads {
             .map(drop)
     }
 
-    /// Whether every readback ended within `limit`.
-    pub fn wait(&self, limit: Duration) -> bool {
-        let running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
-        let (running, _) = self.ended.wait_timeout_while(running, limit, |running| *running > 0).unwrap_or_else(PoisonError::into_inner);
-        *running == 0
+    /// True once the work of the last read ends, which can be just before its thread ends.
+    pub fn idle(&self) -> bool {
+        self.running.load(Ordering::Acquire) == 0
     }
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
-        *self.0.running.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
-        self.0.ended.notify_all();
+        self.0.running.fetch_sub(1, Ordering::Release);
     }
 }
 
@@ -51,9 +46,10 @@ impl Drop for Running {
 mod tests {
     use super::*;
     use std::sync::mpsc;
+    use std::time::{Duration, Instant};
 
     #[test]
-    fn waiting_ends_with_the_last_readback() {
+    fn the_threads_are_idle_once_the_last_readback_ends() {
         static THREADS: ReadbackThreads = ReadbackThreads::new();
         const HANG_LIMIT: Duration = Duration::from_secs(60);
 
@@ -62,9 +58,13 @@ mod tests {
             let _ = held.recv();
         };
         THREADS.spawn("held", read).unwrap();
-        assert!(!THREADS.wait(Duration::ZERO));
+        assert!(!THREADS.idle());
 
         drop(release);
-        assert!(THREADS.wait(HANG_LIMIT));
+        let start = Instant::now();
+        while !THREADS.idle() {
+            assert!(start.elapsed() < HANG_LIMIT, "the ended readback still counts");
+            std::thread::yield_now();
+        }
     }
 }

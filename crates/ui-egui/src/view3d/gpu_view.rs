@@ -298,12 +298,18 @@ impl GpuView {
         let warming = self.warming.take();
         let (repaint, viewport_id) = (ctx.clone(), ctx.viewport_id());
         let (key, area, full, content) = (job.key, job.area, job.full, job.content);
+        let closing = self.workers.closing();
         let worker = self.workers.spawn("materialcraft-view3d-gpu", move || {
             let start = std::time::Instant::now();
+            let closing = || closing.load(std::sync::atomic::Ordering::Relaxed);
 
             // The first frame waits here, off the UI thread, for the pipelines compiling since the window opened
-            let mut viewport =
-                viewport.or_else(|| warming.and_then(|warming| warming.recv().ok())).unwrap_or_else(|| GpuViewport::new(&device, &queue, health));
+            let viewport = viewport.or_else(|| warming.and_then(|warming| warming.recv().ok()));
+            if closing() {
+                return;
+            }
+
+            let mut viewport = viewport.unwrap_or_else(|| GpuViewport::new(&device, &queue, health));
             let maps = job.maps.each_ref().map(|m| match m {
                 Some(NodeOutput::Device(image)) => Some(MaterialInput::Device(image)),
                 Some(output) => output.ready_image().map(MaterialInput::Host),
@@ -315,11 +321,15 @@ impl GpuView {
             let (mut passes, mut pass_start) = (1, start);
             let more = || {
                 let now = Instant::now();
-                let fits = now.duration_since(start) + now.duration_since(pass_start) <= job.budget;
+                let fits = !closing() && now.duration_since(start) + now.duration_since(pass_start) <= job.budget;
                 pass_start = now;
                 passes += u32::from(fits);
                 fits
             };
+            if closing() {
+                return;
+            }
+
             let rendered = viewport
                 .render_with_memory(&job.scene.scene, maps, &job.light, &job.settings, job.pixels, memory)
                 .and_then(|frame| viewport.add_path_passes(frame, &job.scene.scene, maps, &job.light, &job.settings, more));

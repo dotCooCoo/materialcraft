@@ -55,15 +55,15 @@ fn cook_ends_with(leave: impl FnOnce(MaterialCraftApp)) -> std::io::Result<bool>
     Ok(ended)
 }
 
-/// A cook that still runs when the process ends can call a graphics driver that is being unloaded. macOS ends the
-/// process after `on_exit` without dropping the app.
+/// A cook that still runs when the process ends can call a graphics driver that is being unloaded. eframe calls
+/// `on_exit` and then drops the app.
 #[test]
 fn on_exit_cancels_the_cook_and_waits_for_its_thread() {
     assert!(
         cook_ends_with(|mut app| {
             eframe::App::on_exit(&mut app);
 
-            // Dropping the app would wait too
+            // Dropping the app waits too, so this checks `on_exit` alone
             std::mem::forget(app);
         })
         .unwrap()

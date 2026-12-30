@@ -102,10 +102,10 @@ fn invalid_frame_colors_leave_the_graph_unchanged() {
 fn unusable_positions_sizes_and_rectangles_leave_the_graph_unchanged() {
     let mut session = new_session();
     let mut add = |command, parameters| execute(&mut session, command, &parameters).unwrap()["id"].clone();
-    let node = add("graph.node.add", json!({"def": "uniform"}));
-    let target = add("graph.node.add", json!({"def": "blur"}));
     let frame = add("graph.frame.add", json!({"rect": null}));
     let comment = add("graph.comment.add", json!({"at": null, "size": null}));
+    let node = add("graph.node.add", json!({"def": "uniform"}));
+    let target = add("graph.node.add", json!({"def": "blur"}));
     execute(&mut session, "graph.connect", &json!({"from": node, "to": target, "toPort": "input"})).unwrap();
     execute(&mut session, "edit.copy", &json!({"ids": [node]})).unwrap();
     let original = session.pkg.clone();
